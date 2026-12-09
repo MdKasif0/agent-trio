@@ -1,141 +1,329 @@
+<div align="center">
+
+<img src="public/logo.png" alt="Agent Trio logo" width="68" />
+
 # Agent Trio — AI Event Planner
 
-**Live demo (Google Cloud Run): [agent-trio-42869542682.asia-south1.run.app](https://agent-trio-42869542682.asia-south1.run.app)** · Mirror: [agent-trio-planner.netlify.app](https://agent-trio-planner.netlify.app) · Repo: [github.com/MdKasif0/agent-trio](https://github.com/MdKasif0/agent-trio)
+**Three AI agents plan your event — and argue until it's right.**
 
-> **Three AI agents plan your event — and argue until it's right.**
-> Mastermind breaks your event into steps, Workhorse builds the schedule, budget and checklist, and Devil's Advocate hunts for what will go wrong and sends it back.
-> Code checks the maths, an AI checks the common sense, and you see every catch and every fix — nothing is hidden.
+[![Live on Cloud Run](https://img.shields.io/badge/Live_Demo-Google_Cloud_Run-2450B8?style=flat-square&logo=googlecloud&logoColor=white)](https://agent-trio-42869542682.asia-south1.run.app)
+[![Mirror on Netlify](https://img.shields.io/badge/Mirror-Netlify-2D7A4E?style=flat-square&logo=netlify&logoColor=white)](https://agent-trio-planner.netlify.app)
+[![Model](https://img.shields.io/badge/Gemini-3.5_Flash--Lite-9A600C?style=flat-square&logo=googlegemini&logoColor=white)](https://aistudio.google.com/)
+[![Unit Tests](https://img.shields.io/badge/Tests-51_Passing-2D7A4E?style=flat-square)](src/lib/validators.test.ts)
+[![Auto Deploy](https://img.shields.io/badge/CI%2FCD-Cloud_Run_Auto--Deploy-16140F?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 
-![Agent Trio landing page (dark theme)](docs/screenshots/hero.jpg)
+[Try Live Demo](https://agent-trio-42869542682.asia-south1.run.app) · [How It Works](#how-the-trio-works) · [Why 3 Agents Beat 1](#why-three-agents-beat-one) · [Prompts Used to Build](#the-following-prompts-used-to-build-agent-trio) · [Agent Prompts](#in-app-agent-system-prompts) · [Run Locally](#run-locally)
 
-## The problem
+<br />
 
-Planning a college fest, workshop, birthday or wedding means juggling a timed schedule, a budget that must add up and dozens of bookings with lead times. Budgets overrun, sessions overlap and essentials (first aid, permissions, a rain plan) get forgotten. A single AI chat makes those same mistakes — and will confidently tell you its plan is fine.
+![Agent Trio social preview](src/app/opengraph-image.jpg)
+
+</div>
+
+---
+
+> **Mastermind** breaks your event brief into dependent steps, **Workhorse** builds the schedule, budget and checklist, and **Devil's Advocate** hunts for math errors and real-world risks — sending broken work back for up to 3 rounds until nothing critical remains.
+>
+> Code checks the arithmetic; AI checks the common sense; you watch every catch and every `before → after` fix live in the war room.
+
+---
+
+## Single AI Chat vs. Agent Trio
+
+| What usually goes wrong with one AI | How **Agent Trio** prevents it |
+|---|---|
+| Confidently outputs ₹15,000 of items for a ₹10,500 budget | **Deterministic code rules** ([`validators.ts`](src/lib/validators.ts)) check sums, overlaps, lead times & food shares before AI review |
+| Forgets rain backup, first aid, permits, or dietary needs | **Devil's Advocate** audits practical risks without repeating code findings and returns concrete fixes |
+| Hides revisions behind one generic regeneration | **Live War Room & Risks Tab** stream every issue, severity, and `before → after` fix across up to 3 rounds |
+| Fakes an answer for impossible briefs (e.g., ₹2,000 / 100 guests) | **Upfront Feasibility Gate** marks impossible per-guest budgets *Needs attention* with honest alternatives |
+| Re-generates from scratch when budget or guest count changes | **What-If Sliders** (`-30%..+30%` budget, `-30%..+50%` guests) patch the *current* plan and re-audit |
+
+---
 
 ## How the Trio works
 
 ```mermaid
 flowchart TD
-    A[Event brief or preset] --> B[Mastermind: 5-8 steps with dependencies and assumptions]
-    B --> C[Workhorse: sections in dependency order, max 2 at once]
-    C --> R[Rule checks in code: budget sums, time clashes, deadlines, essentials]
-    R --> E[Devil's Advocate: practical AI review targeted at step ids]
-    E -->|Blocking issues: only the affected steps| F[Workhorse: fix every issue id, log before → after]
+    A[Event brief or Indian preset] --> B[Mastermind: 5-8 steps with dependencies & assumptions]
+    B --> C[Workhorse: draft sections in dependency waves, max 2 in parallel]
+    C --> R[Code rule checks: budget sums, time clashes, deadlines, essentials]
+    R --> E[Devil's Advocate: AI audit targeted at step ids, max 6 issues]
+    E -->|Critical / major issues: only affected steps| F[Workhorse Fix Mode: answer every issue id, log before → after]
     F --> R
-    E -->|Approved, or round 3 of 3 done| S[Code safety net: scale budget if still over]
-    S --> G{Verified ✓ or Needs attention with remaining risks}
-    G -.->|What-if: budget or guests changed| B
+    E -->|Approved, or round 3 of 3 done| S[Code safety net: proportionally scale budget if still over]
+    S --> G{Verified ✓ or Needs attention with open risks}
+    G -.->|What-if sliders: budget or guest change| B
 ```
 
-- **Mastermind** (`gpt-oss-120b`, temp 0.3) — the project lead. Reads the brief, states its assumptions, and assigns 5–8 concrete steps with `dependsOn` links (budget before vendor bookings, schedule before day-of tasks).
-- **Workhorse** (`gpt-oss-20b`, temp 0.6; fixes on `gpt-oss-120b`) — the executor. Drafts each section in dependency order (at most two in parallel). In fix mode it must answer every issue id in `fixNotes`.
-- **Devil's Advocate** (`gpt-oss-20b`, temp 0.3) — the skeptic. Runs the deterministic rule checks first, then an AI review for weather/backup venue, vendor lead times, buffers, crowd control, a 5–10% contingency, accessibility and dietary needs. It never repeats a rule finding and returns an empty list when the plan is solid.
+### Meet the agents
 
-Up to **3 review rounds**. Only the affected steps go back to the Workhorse. The plan is **Verified ✓** only when no critical issue remains *and* every rule check passes; otherwise the remaining risks are shown, never hidden.
+| Agent | Colour | Model & Thinking | Responsibility |
+|---|---|---|---|
+| **Mastermind** | Cobalt (`mm`) | `gemini-3.5-flash-lite` · `low` | Project lead. Reads the brief, states assumptions, and assigns 5–8 steps with `dependsOn` ordering (budget before vendor tasks, schedule before day-of tasks). |
+| **Workhorse** | Ochre (`wh`) | `gemini-3.5-flash-lite` · `minimal` (`low` in fix mode) | Builder. Drafts schedule, budget, and checklist in dependency waves (max 2 concurrent). In fix mode, answers every issue id in `fixNotes` and returns the full revised section. |
+| **Devil's Advocate** | Vermilion (`da`) | `gemini-3.5-flash-lite` · `low` | Skeptical auditor. Runs deterministic code rules first, then checks weather backups, lead times, buffers, crowd queues, 5–10% contingency, accessibility, and dietary options. |
+
+Up to **3 review rounds**. Only affected sections return to Workhorse. A plan earns **Verified ✓** only when zero critical issues remain *and* all code rule checks pass; otherwise remaining risks stay visible under **Risks & Fixes**.
+
+---
 
 ## Why three agents beat one
 
-A real run from our tests (10th birthday party, Mumbai — a **what-if** from ₹15,000 / 30 guests to **₹10,500 / 36 guests**):
+Real run from our tests — **10th Birthday Party in Mumbai**, adjusted via **What-If** from `₹15,000 / 30 guests` to **`₹10,500 / 36 guests`**:
 
-| Round | What the Devil's Advocate caught | How the Workhorse fixed it |
+| Round | What Devil's Advocate caught | How Workhorse fixed it |
 |---|---|---|
-| 1 | **Critical (rule):** categories ₹13,000 + reserve ₹2,000 = ₹15,000, over the ₹10,500 budget | Catering ₹5,400 → ₹4,000, décor ₹2,600 → ₹2,000, games ₹2,000 → ₹1,500, reserve ₹2,000 → ₹1,000 — *budget now within the limit* |
-| 1 | **Major (rule):** food takes 51% of the budget, above the 40% cap | Catering brought down to 38% |
-| 1 | **Major (AI):** no plan for bad weather at an outdoor party | New task: "Secure an indoor backup venue or a tent", due T-4 |
-| 1 | **Minor (AI):** 5-minute buffers too short for 36 guests | Arrival, games and cake-cutting slots shifted to add buffer |
-| 2 | Approved — no critical issues, every rule check passes | **Verified ✓** after 2 rounds: 6 issues caught, 6 fixed |
+| **Round 1** | **Critical (rule):** Categories ₹13,000 + reserve ₹2,000 = ₹15,000, over the ₹10,500 limit | Catering `₹5,400 → ₹4,000`, décor `₹2,600 → ₹2,000`, games `₹2,000 → ₹1,500`, reserve `₹2,000 → ₹1,000` — *within budget* |
+| **Round 1** | **Major (rule):** Food takes 51% of the budget (above the 40% cap) | Catering brought down to **38%** of total budget |
+| **Round 1** | **Major (AI):** No bad-weather plan for an outdoor party | Added task: *"Secure an indoor backup venue or tent"*, due **T-4** |
+| **Round 1** | **Minor (AI):** 5-minute transition buffers too short for 36 guests | Arrival, games, and cake-cutting slots shifted to add buffer |
+| **Round 2** | **Approved** — zero critical issues, every rule check passes | **Verified ✓** in 2 rounds: **6 issues caught, 6 fixed** |
 
-Ask one model to "plan a birthday for ₹10,500" and it can happily return ₹15,000 of line items. Here the arithmetic is checked by code, the common-sense gaps by a second agent whose only job is to find faults, and the fixes by a third that must answer each issue by id.
+And for truly impossible briefs (**₹2,000 for 100 guests**), Agent Trio refuses to hallucinate: it flags *"only ₹20 per guest… raise the budget to ₹15,000, cut the guest list to ~13, or make it a potluck"* and marks the plan **Needs attention**.
 
-Impossible briefs are handled honestly: **₹2,000 for 100 guests** is flagged up front as a critical, unfixable problem ("only ₹20 per guest… raise the budget to ₹15,000, cut the list to about 13, or make it a potluck") and the plan is marked *Needs attention* instead of pretending.
+---
 
 ## Features
 
-- **Live war room** — agent cards, an animated feed of every step, issue (with severity) and fix (before → after), and a round tracker: Draft → Round 1/3 → 2/3 → Verified ✓.
-- **Results fill in live** — Schedule, Budget (donut + table) and Checklist (T-30+ / T-7 / T-1 / event-day buckets) appear as each section is drafted, with flagged slots and budget lines highlighted.
-- **Risks & Fixes tab** — every issue by round, who caught it (rule or AI), whether it was fixed, and exactly what the Workhorse changed.
-- **What-if sliders** — budget −30…+30 %, guests −30…+50 %. Mastermind decides what must change, Workhorse adjusts the *current* plan, Devil's Advocate re-checks.
-- **Exports** — Copy as Markdown, Download `.ics` (schedule into your calendar), Download JSON, Print / Save PDF as a clean one-page A4 plan.
-- **Indian context by default** — ₹ with Indian grouping (₹1,25,000), four Indian presets (college fest, workshop, birthday, wedding reception), no invented vendor names or phone numbers.
-- **Paper & Ink design** — a warm, editorial design system with light and dark themes (follows your system setting, no flash on load), agent colours instead of generic "AI" gradients, and small, purposeful micro-interactions that respect reduced-motion. Spec in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
-- **Light on the API** — identical agent requests are answered from a server cache (re-running a preset costs nothing), a rate-limited model can fall back to another model with its own quota, plain overspend is fixed in code instead of by another model call, an unchanged plan is not re-reviewed, and fix prompts carry short summaries instead of full JSON. When the free daily quota is gone the app says so once instead of retrying.
-- **Robust** — Cancel any time, retry on errors, rate-limit back-off, last plan saved locally, responsive down to 375 px, keyboard-accessible controls.
+- **Live War Room** — Agent status cards, animated event stream with severity chips and `before → after` diffs, and a step tracker (`Draft → Round 1/3 → 2/3 → Verified ✓`).
+- **Live-Filling Plan Views** — Schedule timeline (with flagged slot highlights), interactive SVG Budget donut + table, and T-minus Checklist buckets (`T-30+`, `T-7`, `T-1`, `Event day`).
+- **Risks & Fixes Audit Report** — Every finding grouped by round, labeled by source (`Rule check` vs `AI review`), with resolution status and exact revision diffs.
+- **What-If Re-Planner** — Interactive sliders (`-30%..+30%` budget, `-30%..+50%` guests) patch the existing plan instead of discarding work.
+- **One-Click Exports** — Copy Markdown, download calendar `.ics` (`VEVENT` per schedule slot), download JSON, or Print / Save as a clean A4 one-page PDF.
+- **Indian Context by Default** — Indian Rupee formatting (`₹1,25,000`), four presets (*College fest*, *Workshop*, *Birthday party*, *Wedding reception*), zero invented vendor names or phone numbers.
+- **Paper & Ink Design System** — Warm editorial light & dark themes (no flash on load, reduced-motion aware), documented in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
+- **API-Efficient & Resilient** — Server-side request cache, `429 RetryInfo` back-off, optional multi-provider `FALLBACK_MODELS`, code-level overspend safety net, cancellation (`Esc`), and `localStorage` restore.
+
+---
 
 ## Screenshots
 
-| Live war room (light) | Risks & Fixes (light) | Budget (dark) |
+| Landing (Dark) | Live War Room (Light) | Risks & Fixes (Light) | Budget Donut (Dark) |
+|---|---|---|---|
+| ![Landing](docs/screenshots/hero.jpg) | ![War room](docs/screenshots/war-room.jpg) | ![Risks and fixes](docs/screenshots/risks-fixes.jpg) | ![Budget](docs/screenshots/budget.jpg) |
+
+---
+
+## The following prompts used to build Agent Trio
+
+Agent Trio was engineered inside a 4-hour hackathon sprint using a **multi-agent coding workflow**: one human builder directing a lead AI (**Claude Code**) that orchestrated two helper CLIs (**Antigravity CLI** and **GitHub Copilot CLI**) **in parallel** with strict non-overlapping file ownership, followed by **Antigravity IDE** for brand assets and automated Google Cloud Run CI/CD.
+
+```mermaid
+flowchart LR
+    U[Human Builder<br/>19+ Milestone Prompts] --> CC[Claude Code · Claude Opus<br/>Lead Architect, Loop, API, Reviews]
+    CC -->|Parallel Briefs<br/>Non-overlapping files| AGY[Antigravity CLI · Gemini 4 Hydrogen XHigh<br/>Plan Views, Donut, War Room, Restyle]
+    CC -->|Parallel Briefs<br/>Non-overlapping files| COP[GitHub Copilot CLI · Copilot Fusion<br/>Form, Validators, Tests, Exporters, CI]
+    U --> AGY_IDE[Antigravity IDE · Gemini 4 Hydrogen XHigh<br/>Logo, OG Image, WIF Auto-Deploy, README]
+```
+
+> **Full verbatim archive:** Every single prompt and helper brief is preserved word-for-word in **[`PROMPTS.md`](PROMPTS.md)** (639 lines) and [`prompts/build/`](prompts/build/).
+
+### Prompt engineering playbook used during the build
+
+1. **Contract-first prompting** — Locked [`src/lib/types.ts`](src/lib/types.ts) with Zod schemas first, then forbade every parallel helper agent from modifying it (`Import types only from src/lib/types.ts and do not modify it`).
+2. **Strict file-ownership sandboxes** — Each background CLI brief named the exact files that agent could touch (`no git`, `no new dependencies`), eliminating merge conflicts while 3 agents coded simultaneously.
+3. **Hybrid verification rules** — Instead of trusting LLMs with arithmetic, prompts separated deterministic rules (`validators.ts`) from judgment calls (`Devil's Advocate`) and forbade the AI reviewer from repeating rule findings.
+4. **Design-token guardrail prompts** — When restyling ([`H11`](prompts/build/antigravity-restyle.md), [`H12`](prompts/build/copilot-restyle.md)), prompts banned generic `"AI"` purple/neon gradients and hard-coded Tailwind colors, forcing every agent onto shared CSS variables in [`globals.css`](src/app/globals.css).
+
+### Chronological build prompt log (highlights)
+
+| Phase | Milestone | Prompt given (verbatim excerpt) | What it shipped |
+|---|---|---|---|
+| **1. Setup & Strategy** | Steps 1–4 | *"i will be using claude code and antigravity cli to vibe code a project for a hackathon… you will be using antigravity cli and copilot cli to make the app in parallel and in the fatest way possible"* | Installed/verified `agy` and `copilot` CLIs, established parallel worker roles and single-branch repo rules. |
+| **2. Core Contract** | Step 7 | *"We are building 'The Agent Trio — AI Event Planner'… Create `src/lib/types.ts`: the SINGLE shared contract… THEN START THE HELPERS IN PARALLEL"* | Zod schemas (`EventInput`, `PlanStep`, `Issue`, `FinalResult`), 4 Indian presets, parallel UI + validator/test briefs. |
+| **3. Agent Layer** | Step 8 | *"build the agent layer… well-structured system prompts (these are judged)… Role/Input/Rules/Output… validate with zod, retry once with error, per-IP rate limit, `scripts/smoke.ts`"* | [`src/lib/prompts.ts`](src/lib/prompts.ts), schema retry loop in [`agentClient.ts`](src/lib/agentClient.ts), `30 req/min` validated `/api/agent` route, live smoke script. |
+| **4. Orchestration Loop** | Step 9 | *"the orchestration loop — the heart of the judging criteria… dependency order (max 2 at a time)… group issues by targetStepId… before → after… up to 3 rounds… final safety net in code"* | Dependency waves, `runTrio` loop, `enforceBudget` safety net, `AbortSignal`, mocked loop tests, [`AgentFeed.tsx`](src/components/AgentFeed.tsx) & [`RoundTracker.tsx`](src/components/RoundTracker.tsx). |
+| **5. Product Experience** | Step 10 | *"Hero → EventForm → split layout… 'Risks & Fixes' tab is our differentiator… Copy Markdown, .ics, JSON, Print PDF… What-if sliders… responsive down to 375px"* | Live split war-room workspace, [`RisksFixesView.tsx`](src/components/plan/RisksFixesView.tsx), [`WhatIfPanel.tsx`](src/components/WhatIfPanel.tsx), [`PrintPlan.tsx`](src/components/PrintPlan.tsx), `.ics`/JSON exporters. |
+| **6. Hardening & Audit** | Step 11 | *"run lint, typecheck, tests and the build… run each preset 2 times and an edge case (tiny budget ₹2,000 with 100 guests)… grep repo & git history for secrets"* | Feasibility check (`< ₹150/guest`), `scripts/e2e.ts`, secret scan across git history, Netlify mirror deploy, `LINKEDIN_POST.md`. |
+| **7. Paper & Ink UI** | Step 13 | *"use anthropic design skill to make the app ui/ux like a million dollar startup website. do not use purple or any ai slop colours. add light theme too. keep detailing for every small interactions"* | Authored [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) + token system in [`globals.css`](src/app/globals.css); ran `H11` (Antigravity) & `H12` (Copilot) restyles in parallel. |
+| **8. Scale & Cloud** | Steps 14–19 | *"its using a lot of api request. optimise it"* → *"host it on google cloud"* → *"instead of using groq api use google ai studio api. use this model in that: Gemini 3.5 Flash Lite"* | Request cache, model fallback chain, multi-stage [`Dockerfile`](Dockerfile), Cloud Run deploy (`asia-south1`), Gemini 3.5 Flash-Lite migration. |
+| **9. Brand & Auto-Deploy** | Post-Step 19 | *"add this images as the logo and opengraph image for agent trio"* → *"set up automatic deployment on push"* → *"make a section in readme.md like the following prompts used to build agent trio"* | Extracted transparent squircle logo/icons, added OG/Twitter social metadata, configured keyless WIF GitHub Actions → Cloud Run auto-deploy, updated `README.md`. |
+
+### Expandable full prompts (click to inspect)
+
+<details>
+<summary><strong>Step 7 — Full Build Specification & Parallel Helper Architecture</strong> (Builder → Claude Code)</summary>
+
+```text
+We are building "The Agent Trio — AI Event Planner" for a 4-hour hackathon (PromptWars x Syntax Squad).
+The user enters event type, date, budget and number of guests; three AI agents (Mastermind, Workhorse,
+Devil's Advocate) collaborate to produce a schedule, a budget split and a checklist.
+
+HARD RULES (repo is judged):
+- Single git branch (main) only. Repo must stay < 10 MB.
+- Never commit secrets. Keep a PROMPTS.md file logging every prompt verbatim.
+- Create src/lib/types.ts: the SINGLE shared contract with zod schemas + inferred TS types.
+- Start Antigravity CLI (UI components) and Copilot CLI (validators, vitest tests, exporters) in parallel,
+  each restricted strictly to non-overlapping files.
+```
+
+Full verbatim spec + `H1`–`H12` helper prompts: [`PROMPTS.md`](PROMPTS.md#L59-L110)
+
+</details>
+
+<details>
+<summary><strong>Steps 8 & 9 — Agent Layer & Orchestration Loop Prompt</strong> (Builder → Claude Code)</summary>
+
+```text
+Step 2: build the agent layer — sectioned system prompts (ROLE / INPUT / TASK / RULES / OUTPUT),
+strict JSON parsed by zod with retry-with-error, per-IP rate limiting (30 req/min), safe errors,
+and scripts/smoke.ts.
+
+Step 3: runTrio(input, onEvent, signal):
+1. Mastermind -> plan steps with dependencies and explicit assumptions.
+2. Workhorse executes steps in dependency order (max 2 in parallel).
+3. Devil's Advocate runs deterministic validators.ts first, then practical AI review (no duplicates).
+4. Group critical/major issues by stepId and send ONLY affected steps back to Workhorse; emit before → after fixes.
+5. Repeat up to 3 rounds; Verified = true only when no critical issues remain and all rule checks pass.
+6. Code safety net scales non-contingency budget lines if still over; support AbortSignal cancellation.
+```
+
+Full verbatim prompts: [`Step 8`](PROMPTS.md#L112-L142) · [`Step 9`](PROMPTS.md#L143-L176)
+
+</details>
+
+<details>
+<summary><strong>Parallel Helper Prompts — Antigravity CLI & GitHub Copilot CLI</strong> (13 task files)</summary>
+
+| Agent | Task | Brief File |
 |---|---|---|
-| ![War room](docs/screenshots/war-room.jpg) | ![Risks and fixes](docs/screenshots/risks-fixes.jpg) | ![Budget](docs/screenshots/budget.jpg) |
+| Antigravity CLI | Initial Schedule, Budget, Checklist & Issues views | [`prompts/build/antigravity-plan-views.md`](prompts/build/antigravity-plan-views.md) |
+| Antigravity CLI | "How the Agent Trio works" landing cards | [`prompts/build/antigravity-how-it-works.md`](prompts/build/antigravity-how-it-works.md) |
+| Antigravity CLI | SVG Budget donut, T-minus buckets, flagged schedule slots | [`prompts/build/antigravity-ui-upgrades.md`](prompts/build/antigravity-ui-upgrades.md) |
+| Antigravity CLI | Live War Room (`AgentFeed`) & `RoundTracker` stepper | [`prompts/build/antigravity-agent-feed.md`](prompts/build/antigravity-agent-feed.md) |
+| Antigravity CLI | Paper & Ink restyle — Plan views | [`prompts/build/antigravity-restyle.md`](prompts/build/antigravity-restyle.md) |
+| Copilot CLI | Event form with presets & initial timeline | [`prompts/build/copilot-form-timeline.md`](prompts/build/copilot-form-timeline.md) |
+| Copilot CLI | Extra rule checks, Vitest setup & `.ics`/JSON exporters | [`prompts/build/copilot-validators-tests-exports.md`](prompts/build/copilot-validators-tests-exports.md) |
+| Copilot CLI | Exporter tests & GitHub Actions CI workflow | [`prompts/build/copilot-exporter-tests-ci.md`](prompts/build/copilot-exporter-tests-ci.md) |
+| Copilot CLI | Paper & Ink restyle — War room, Tracker, How It Works, Form | [`prompts/build/copilot-restyle.md`](prompts/build/copilot-restyle.md) |
+| Copilot CLI | Documentation & LinkedIn draft | [`copilot-docs.md`](prompts/build/copilot-docs.md) · [`copilot-readme-sections.md`](prompts/build/copilot-readme-sections.md) · [`copilot-linkedin.md`](prompts/build/copilot-linkedin.md) |
 
-## Tech stack
+</details>
 
-- **Next.js 16** (App Router) + **React 19**, TypeScript, **Tailwind CSS v4** (CSS-variable design tokens, light + dark)
-- **Google AI Studio — Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`) for all three agents, via the Gemini API's `generateContent` in JSON mode; planner and critic think at `low`, the builder at `minimal`; 25 s timeout. Optional Groq fallback via `groq-sdk` (earlier versions of the app ran on Groq)
-- **Zod** for request validation and agent-output validation (with an automatic retry that feeds the error back)
-- **Vitest** (42 tests: rule checks, exporters, the review loop with a mocked API), `tsx` smoke + end-to-end scripts
-- **Google Cloud Run** (asia-south1, Mumbai) from the repo's `Dockerfile` — Next.js standalone server built by Cloud Build, scales to zero, max 3 instances; the Gemini key is a runtime env var, never in the image
-- **GitHub Actions** CI (lint, test, build) · **Netlify** mirror
+---
 
-The orchestrator runs in the browser; each agent call is one short, whitelisted `POST /api/agent` request, so no serverless function runs longer than a single model call.
+## In-app agent system prompts
+
+Every agent prompt lives in [`src/lib/prompts.ts`](src/lib/prompts.ts) and is documented verbatim with JSON schemas and design rationale in **[`prompts/agents.md`](prompts/agents.md)**. All agents share a common rule block enforcing currency consistency, Indian market defaults when no city is specified, zero invented vendor names/phones, and single-object JSON output.
+
+| Role | Purpose | Key Constraints in Prompt |
+|---|---|---|
+| **Mastermind** | Strategic decomposition | 5–8 steps across `schedule`, `budget`, `checklist` with `dependsOn`, explicit assumptions & hard numbers |
+| **Workhorse** | Section execution | 24h `HH:MM` non-overlapping times, `lines + reserve <= budget` (5–10% reserve), realistic local unit costs |
+| **Workhorse (Fix Mode)** | Targeted revision | Address **every** `issue id` in `fixNotes`, keep uncriticized items intact, return full valid section |
+| **Devil's Advocate** | Practical risk audit | Never duplicate code rule checks; max 6 issues tied to `stepId` across weather, lead times, buffers, crowd & dietary needs |
+| **Code Validators** | Deterministic safety net | [`src/lib/validators.ts`](src/lib/validators.ts): overspend, `< 4%` reserve, `< ₹80` or `> 40%` food, time overlaps, overdue tasks, missing essentials |
+
+---
+
+## Tech stack & architecture
+
+- **Framework:** Next.js 16 (App Router, Cache Components & Partial Prefetching) + React 19 + TypeScript + Tailwind CSS v4
+- **AI Layer:** Google AI Studio — Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) via `generateContent` JSON mode with per-role thinking levels (`low` / `minimal`) and optional `FALLBACK_MODELS` (including Groq via `groq-sdk`)
+- **Validation & Testing:** Zod v4 request/output schemas + Vitest (**51 tests** across 4 test suites) + `tsx` smoke & E2E runners
+- **Hosting & CI/CD:** Google Cloud Run (`asia-south1`, standalone Docker container, scales to zero, max 3 instances) with keyless GitHub Actions auto-deploy via Workload Identity Federation ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), plus Netlify mirror
+
+<details>
+<summary><strong>Project file map</strong> (click to expand)</summary>
+
+```text
+├── .github/workflows/ci.yml     # Lint, test, build + WIF auto-deploy to Google Cloud Run on main
+├── Dockerfile                   # Multi-stage Next.js standalone production image (port 8080, non-root)
+├── PROMPTS.md                   # Complete verbatim build prompt log (Builder → Claude Code → Helpers)
+├── docs/
+│   ├── DESIGN_SYSTEM.md         # "Paper & Ink" color tokens, typography & motion specification
+│   └── screenshots/             # Live app screenshots (hero, war-room, risks-fixes, budget)
+├── prompts/
+│   ├── agents.md                # Documented system prompts, JSON schemas & deterministic rule list
+│   └── build/                   # Individual helper briefs for Antigravity CLI & GitHub Copilot CLI
+├── public/logo.png              # Extracted Agent Trio squircle brand mark
+├── scripts/
+│   ├── smoke.ts                 # Quick live 3-agent check (npm run smoke)
+│   └── e2e.ts                   # Full preset x2 + edge-case verification (npm run e2e)
+└── src/
+    ├── app/
+    │   ├── api/agent/route.ts   # Whitelisted, Zod-validated, rate-limited (30 req/min/IP) agent proxy
+    │   ├── layout.tsx           # Root theme initialization, fonts & Open Graph / Twitter metadata
+    │   ├── page.tsx             # Split War Room + live results workspace, exports & what-if wiring
+    │   ├── icon.png             # 192x192 app icon (+ favicon.ico & 180x180 apple-icon.png)
+    │   └── opengraph-image.jpg  # 1024x576 social preview banner (+ twitter-image.jpg)
+    ├── components/
+    │   ├── AgentFeed.tsx        # Live war room stream with agent cards & before → after diffs
+    │   ├── EventForm.tsx        # Brief inputs, 4 Indian presets & Zod validation
+    │   ├── HowItWorks.tsx       # 3-step editorial explainer section
+    │   ├── PrintPlan.tsx        # Clean A4 print / PDF layout
+    │   ├── RoundTracker.tsx     # Draft → Round 1/3..3/3 → Verified ✓ stepper
+    │   ├── WhatIfPanel.tsx      # Budget & guest count sliders for incremental re-planning
+    │   └── plan/                # ScheduleView, BudgetView (SVG donut), ChecklistView, RisksFixesView
+    └── lib/
+        ├── agentClient.ts       # Client helper with Zod validation & retry-with-error feedback
+        ├── exportPlan.ts        # Markdown, iCalendar (.ics) & JSON exporters
+        ├── llm.ts               # Gemini 3.5 Flash-Lite + optional fallback chain & rate-limit tracking
+        ├── orchestrator.ts      # Dependency-wave execution, 3-round review loop & code safety net
+        ├── presets.ts           # 4 Indian event presets
+        ├── prompts.ts           # Mastermind, Workhorse, Fix Mode & Devil's Advocate system prompts
+        ├── types.ts             # Single shared Zod + TypeScript data contract
+        └── validators.ts        # Deterministic schedule, budget, food-share & checklist checks
+```
+
+</details>
+
+---
 
 ## Run locally
 
 ```bash
 npm install
-cp .env.example .env.local   # then put your Gemini key (aistudio.google.com/apikey) in .env.local
-npm run dev                   # http://localhost:3000
+cp .env.example .env.local   # Add your GEMINI_API_KEY from https://aistudio.google.com/apikey
+npm run dev                  # Open http://localhost:3000
 ```
 
 ```bash
-npm test          # unit tests
-npm run smoke     # Mastermind -> one Workhorse step -> Devil's Advocate (needs npm run dev)
-npm run e2e       # every preset x2 + edge cases through the real loop (needs npm run dev)
+npm run lint                 # ESLint check
+npm test                     # Run all 51 Vitest unit tests
+npm run build                # Production Next.js build
+npm run smoke                # Mastermind -> Workhorse -> Devil's Advocate live check (needs dev server)
+npm run e2e                  # All presets x2 + edge cases end-to-end (needs dev server)
 ```
 
+---
+
+## Environment variables
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `GEMINI_API_KEY` | Google AI Studio API key, server-side only | — *(required)* |
+| `GEMINI_MODEL` | Default model for all agent roles | `gemini-3.5-flash-lite` |
+| `GEMINI_MODEL_MASTERMIND` / `_WORKHORSE` / `_FIXER` / `_ADVOCATE` | Optional per-role model overrides | `GEMINI_MODEL` |
+| `FALLBACK_MODELS` | Comma-separated fallback models on rate limit (`gemini-*` via Gemini, others via Groq) | none |
+| `GROQ_API_KEY` | Optional, required only if `FALLBACK_MODELS` includes a Groq model | — |
+
+---
 
 ## Deploy to Google Cloud Run
+
+Every push to `main` automatically runs lint, tests, and build in [`.github/workflows/ci.yml`](.github/workflows/ci.yml), then builds [`Dockerfile`](Dockerfile) and deploys to **Google Cloud Run** (`asia-south1`) using keyless **Workload Identity Federation**.
+
+Manual deployment (if deploying from a local machine):
 
 ```bash
 gcloud run deploy agent-trio --source . --region asia-south1 --allow-unauthenticated --max-instances 3
 gcloud run services update agent-trio --region asia-south1 --update-env-vars "GEMINI_API_KEY=$(grep '^GEMINI_API_KEY=' .env.local | cut -d= -f2-)"
 ```
 
-Cloud Build builds the `Dockerfile` (Next.js `output: "standalone"`, enabled by `NEXT_STANDALONE=1` inside the image only), and the key is added to the service afterwards so it never enters the image or the repo.
-
-## Environment variables
-
-| Variable | Purpose | Default |
-|---|---|---|
-| `GEMINI_API_KEY` | Google AI Studio key, server-side only (never sent to the browser) | — (required) |
-| `GEMINI_MODEL` | Model for every agent | `gemini-3.5-flash-lite` |
-| `GEMINI_MODEL_MASTERMIND` / `_WORKHORSE` / `_FIXER` / `_ADVOCATE` | Per-agent override | `GEMINI_MODEL` |
-| `FALLBACK_MODELS` | Models tried in order when the main one is rate-limited (`gemini-*` via Gemini, others via Groq) | none (Gemini only) |
-| `GROQ_API_KEY` | Optional, only if `FALLBACK_MODELS` names a Groq model | — |
-
-## How it was built
-
-Built in one hackathon morning by **Claude Code** as the lead engineer, orchestrating two helper AIs **in parallel** from the terminal. Each helper got a strict brief listing the only files it may touch (no git, no new dependencies, shared types read-only), and Claude Code reviewed every change before committing it.
-
-| Who | Built |
-|---|---|
-| **Claude Code** (lead) | Architecture, shared types, model layer (Gemini, with optional Groq fallback) and API route, agent prompts, the orchestration loop (dependency waves, review rounds, revision log, safety net, what-if), rule checks, page wiring, reviews of all helper work, deployment |
-| **Antigravity CLI** (Gemini) | Plan views (schedule, budget donut, T-minus checklist, issues), How-it-works section, live `AgentFeed` war room, `RoundTracker` |
-| **GitHub Copilot CLI** | Event form + presets UI, first agent timeline, extra rule checks, ICS/JSON exporters, Vitest suites, CI workflow, README drafts |
-
-Every prompt — the ones given to Claude Code and every brief Claude Code sent to Antigravity and Copilot — is in **[PROMPTS.md](PROMPTS.md)**, verbatim.
-
-## Key prompts
-
-The three agent system prompts live in [`src/lib/prompts.ts`](src/lib/prompts.ts) (documented in [prompts/agents.md](prompts/agents.md)). All share one rule block: use the given currency, assume India when no city is given, never invent vendor names, brands or phone numbers, and reply with one JSON object only.
-
-- **Mastermind** — the project lead of an event-planning team. ROLE / INPUT / TASK / RULES / OUTPUT sections; returns `{ analysis, assumptions[], steps[{ id, section, title, instructions, dependsOn[] }] }` with 5–8 steps, hard numbers in every instruction and explicit assumptions.
-- **Workhorse** — the executor. Returns only the artifact for its section (schedule items, budget lines + reserve, or checklist tasks) plus a short note. In fix mode it must address **every issue id** and say how in `fixNotes`, returning the full corrected section.
-- **Devil's Advocate** — a skeptical reviewer whose job is to find what will go wrong. Gets the brief, the steps, the full draft and the rule findings; returns at most 6 new issues, each tied to a `stepId` with a concrete fix, covering weather/backup, lead times, buffers, crowd management, contingency (5–10%), accessibility and dietary options — or an empty list if the plan is solid.
+---
 
 ## Security
 
-`GEMINI_API_KEY` (and the optional `GROQ_API_KEY`) is read only on the server and never sent to the browser. `.env*` is git-ignored (only `.env.example` with placeholders is committed). The API route accepts only the four agent roles (not an open LLM proxy), validates body shape and size with Zod, rate-limits each IP to 30 calls/minute, and returns safe error messages — never the key, raw provider errors or stack traces.
+- `GEMINI_API_KEY` (and optional `GROQ_API_KEY`) is read strictly on the server and never bundled or sent to the browser.
+- `.env*` files are git-ignored (only placeholder [`.env.example`](.env.example) is tracked), and Cloud Run receives the key at runtime rather than baking it into the Docker image.
+- [`POST /api/agent`](src/app/api/agent/route.ts) is not an open LLM proxy: it accepts only the four agent roles, validates request payloads and size with Zod, rate-limits each IP to `30 calls/min`, and strips provider internals from error responses.
+- CI/CD uses short-lived OIDC tokens scoped exclusively to `MdKasif0/agent-trio` (`refs/heads/main`) via Workload Identity Federation — zero long-lived service account keys in GitHub secrets.
 
 ---
 
+<div align="center">
+
 Built for **PromptWars × Syntax Squad** by **Hack2skill**.
+
+</div>
