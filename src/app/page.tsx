@@ -1,8 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useRef, useState } from "react";
 import AgentTimeline from "@/components/AgentTimeline";
-import EventForm from "@/components/EventForm";
 import BudgetView from "@/components/plan/BudgetView";
 import ChecklistView from "@/components/plan/ChecklistView";
 import IssuesView from "@/components/plan/IssuesView";
@@ -10,6 +10,12 @@ import ScheduleView from "@/components/plan/ScheduleView";
 import { planToMarkdown } from "@/lib/exportPlan";
 import { runAgentTrio } from "@/lib/orchestrator";
 import type { AgentEvent, EventInput, FinalResult } from "@/lib/types";
+
+// The form reads today's date, so it renders in the browser only (no prerender mismatch).
+const EventForm = dynamic(() => import("@/components/EventForm"), {
+  ssr: false,
+  loading: () => <div className="h-96 animate-pulse rounded-xl bg-white/5" aria-label="Loading form" />,
+});
 
 type Tab = "schedule" | "budget" | "checklist" | "review";
 const TABS: { id: Tab; label: string }[] = [
