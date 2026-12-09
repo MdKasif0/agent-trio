@@ -46,3 +46,6 @@ next-env.d.ts
 
 # helper CLI logs
 .agents/logs/
+
+# Local Netlify folder
+.netlify

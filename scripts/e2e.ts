@@ -36,6 +36,8 @@ cases.push(
 );
 
 async function main() {
+  // ONLY=Workshop npm run e2e  -> run just the matching cases
+  if (process.env.ONLY) cases.splice(0, cases.length, ...cases.filter((c) => c.name.includes(process.env.ONLY!)));
   const rows: string[] = [];
   let failures = 0;
   for (const c of cases) {

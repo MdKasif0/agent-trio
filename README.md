@@ -1,154 +1,128 @@
 # Agent Trio — AI Event Planner
 
-Three specialised AI agents turn an event brief into a schedule, budget and checklist, then review and refine the plan.
+**Live demo: [agent-trio-planner.netlify.app](https://agent-trio-planner.netlify.app)** · Repo: [github.com/MdKasif0/agent-trio](https://github.com/MdKasif0/agent-trio)
 
-**Live demo:** LIVE_URL_PLACEHOLDER
+> **Three AI agents plan your event — and argue until it's right.**
+> Mastermind breaks your event into steps, Workhorse builds the schedule, budget and checklist, and Devil's Advocate hunts for what will go wrong and sends it back.
+> Code checks the maths, an AI checks the common sense, and you see every catch and every fix — nothing is hidden.
 
-## Overview
-
-Agent Trio helps organisers prepare an event using a collaborative AI workflow. Mastermind breaks the brief into concrete work steps, Workhorse drafts the plan, and Devil's Advocate checks it with deterministic rules and a practical AI review. When a review finds blocking issues, only the affected sections return to Workhorse for revision. The app keeps the review history and shows remaining warnings rather than presenting an unresolved plan as error-free.
+![Agent Trio: live war room and verified plan](docs/screenshots/war-room.jpg)
 
 ## The problem
 
-Event planning means coordinating schedules, costs, bookings and many small but important details. Budgets can run over, timings can clash, and essentials can be forgotten. A single AI can make those mistakes too—and may not catch its own errors. Agent Trio separates planning, execution and review, with code-based checks to catch measurable problems.
+Planning a college fest, workshop, birthday or wedding means juggling a timed schedule, a budget that must add up and dozens of bookings with lead times. Budgets overrun, sessions overlap and essentials (first aid, permissions, a rain plan) get forgotten. A single AI chat makes those same mistakes — and will confidently tell you its plan is fine.
 
 ## How the Trio works
 
 ```mermaid
 flowchart TD
-    A[Event form] --> B[Mastermind: plans steps and dependencies]
-    B --> C[Workhorse: budget + schedule, max 2 in parallel]
-    C --> D[Workhorse: remaining sections, in dependency order]
-    D --> R[Deterministic code rule checks]
-    R --> E[Devil's Advocate: practical AI review]
-    E -->|Blocking issues: affected steps only| F[Workhorse: revise, log before → after]
+    A[Event brief or preset] --> B[Mastermind: 5-8 steps with dependencies and assumptions]
+    B --> C[Workhorse: sections in dependency order, max 2 at once]
+    C --> R[Rule checks in code: budget sums, time clashes, deadlines, essentials]
+    R --> E[Devil's Advocate: practical AI review targeted at step ids]
+    E -->|Blocking issues: only the affected steps| F[Workhorse: fix every issue id, log before → after]
     F --> R
     E -->|Approved, or round 3 of 3 done| S[Code safety net: scale budget if still over]
-    S --> G{Verified ✓ or remaining risks shown}
+    S --> G{Verified ✓ or Needs attention with remaining risks}
+    G -.->|What-if: budget or guests changed| B
 ```
 
-- **Mastermind** reads the event brief and creates section-specific Workhorse steps with dependency information, assumptions and event constraints.
-- **Workhorse** drafts the budget and schedule in parallel (at most two sections at once), then uses both to prepare the checklist. When review finds blocking issues, it revises only the affected sections; section revisions run sequentially to limit provider rate pressure.
-- **Devil's Advocate** runs deterministic schedule, budget and checklist rules before asking the AI reviewer to find practical risks those rules cannot judge. The workflow can run up to three review rounds—an initial review and up to two revisions. Every fix is recorded as a before → after entry (for example "Decor: ₹3,000 → ₹2,000, budget now ₹0 under") in a revision log. If the budget is still over after the last round, a code safety net scales the non-reserve lines down proportionally and logs that as a system fix. The plan is marked **Verified ✓** only when no critical issue remains and every rule check passes; otherwise the remaining issues are listed as risks, never hidden.
+- **Mastermind** (`gpt-oss-120b`, temp 0.3) — the project lead. Reads the brief, states its assumptions, and assigns 5–8 concrete steps with `dependsOn` links (budget before vendor bookings, schedule before day-of tasks).
+- **Workhorse** (`gpt-oss-20b`, temp 0.6; fixes on `gpt-oss-120b`) — the executor. Drafts each section in dependency order (at most two in parallel). In fix mode it must answer every issue id in `fixNotes`.
+- **Devil's Advocate** (`gpt-oss-20b`, temp 0.3) — the skeptic. Runs the deterministic rule checks first, then an AI review for weather/backup venue, vendor lead times, buffers, crowd control, a 5–10% contingency, accessibility and dietary needs. It never repeats a rule finding and returns an empty list when the plan is solid.
 
-## What makes it different
+Up to **3 review rounds**. Only the affected steps go back to the Workhorse. The plan is **Verified ✓** only when no critical issue remains *and* every rule check passes; otherwise the remaining risks are shown, never hidden.
 
-- **Live agent timeline:** follow agent steps, progress, findings and revisions.
-- **Hybrid audit:** code checks arithmetic, timings and deadlines; the AI reviewer looks for practical risks the rules cannot see.
-- **Review history:** see findings by round, their source, suggested fixes and whether an earlier issue was resolved.
-- **Useful exports:** copy the plan as Markdown, add the schedule to a calendar (`.ics`), download JSON, or print/save as PDF.
-- **Whitelisted agent API:** the server route accepts only the four defined agent roles; it is not an open LLM proxy.
-- **Serverless-friendly requests:** each agent call is a bounded JSON request rather than one long-running model session.
+## Why three agents beat one
+
+A real run from our tests (10th birthday party, Mumbai — a **what-if** from ₹15,000 / 30 guests to **₹10,500 / 36 guests**):
+
+| Round | What the Devil's Advocate caught | How the Workhorse fixed it |
+|---|---|---|
+| 1 | **Critical (rule):** categories ₹13,000 + reserve ₹2,000 = ₹15,000, over the ₹10,500 budget | Catering ₹5,400 → ₹4,000, décor ₹2,600 → ₹2,000, games ₹2,000 → ₹1,500, reserve ₹2,000 → ₹1,000 — *budget now within the limit* |
+| 1 | **Major (rule):** food takes 51% of the budget, above the 40% cap | Catering brought down to 38% |
+| 1 | **Major (AI):** no plan for bad weather at an outdoor party | New task: "Secure an indoor backup venue or a tent", due T-4 |
+| 1 | **Minor (AI):** 5-minute buffers too short for 36 guests | Arrival, games and cake-cutting slots shifted to add buffer |
+| 2 | Approved — no critical issues, every rule check passes | **Verified ✓** after 2 rounds: 6 issues caught, 6 fixed |
+
+Ask one model to "plan a birthday for ₹10,500" and it can happily return ₹15,000 of line items. Here the arithmetic is checked by code, the common-sense gaps by a second agent whose only job is to find faults, and the fixes by a third that must answer each issue by id.
+
+Impossible briefs are handled honestly: **₹2,000 for 100 guests** is flagged up front as a critical, unfixable problem ("only ₹20 per guest… raise the budget to ₹15,000, cut the list to about 13, or make it a potluck") and the plan is marked *Needs attention* instead of pretending.
 
 ## Features
 
-| Area | Included |
-|---|---|
-| Inputs | Event type, date, budget in INR, guest count, optional city and notes, and start/end times |
-| Outputs | Timed schedule with owners and logistics; category budget with reserve; preparation checklist with deadlines, owners and priorities |
-| Presets | College fest, workshop, birthday party and wedding reception, with editable example details and budgets |
-| Review | Rule and AI findings grouped by round, severity and plan section, with fixes and resolved status |
-| Plan tools | Live activity timeline, budget donut chart, T-minus checklist buckets with filters and completion state, flagged schedule items, Markdown copy, calendar (`.ics`) and JSON download, print-to-PDF |
-
-## Tech stack
-
-- Next.js 16 App Router and React 19
-- TypeScript and Tailwind CSS v4
-- Groq API via `groq-sdk`; model configurable per agent (defaults: `openai/gpt-oss-120b` for Mastermind and Workhorse fixes, `openai/gpt-oss-20b` for Workhorse and Devil's Advocate)
-- Zod for request and agent-output validation
-- Vitest for tests and `tsx` for the smoke-test script
-- Netlify deployment target
-
-## Project structure
-
-```text
-src/
-├── app/
-│   ├── api/agent/route.ts       # Validated, rate-limited, whitelisted Groq agent endpoint
-│   ├── globals.css              # Global Tailwind styles and print styles
-│   ├── layout.tsx               # Root layout, fonts and page metadata
-│   └── page.tsx                 # Event planner interface and result views
-├── components/
-│   ├── AgentTimeline.tsx        # Live feed and agent status cards
-│   ├── EventForm.tsx            # Event details, presets and input validation
-│   ├── HowItWorks.tsx           # Static explanation of the agent workflow
-│   └── plan/
-│       ├── BudgetView.tsx       # Budget breakdown and allocation chart
-│       ├── ChecklistView.tsx    # Grouped, filterable interactive checklist
-│       ├── IssuesView.tsx       # Devil's Advocate findings and resolution report
-│       └── ScheduleView.tsx     # Timed event schedule and flagged items
-└── lib/
-    ├── agentClient.ts           # Agent requests, JSON parsing and validation retry
-    ├── exportPlan.ts            # Markdown, calendar and JSON exports
-    ├── llm.ts                   # Server-only Groq client, model selection and JSON completion
-    ├── orchestrator.ts          # Agent sequence, parallel work and review/revision loop
-    ├── presets.ts               # Example event inputs
-    ├── prompts.ts               # Agent system prompts and output formats
-    ├── types.ts                 # Shared event, plan and agent-event contracts
-    └── validators.ts            # Deterministic plan checks and date/time helpers
-scripts/
-└── smoke.ts                     # Smoke test against the running agent API
-```
-
-## Run locally
-
-1. Install dependencies:
-
-   ```bash
-   npm install
-   ```
-2. Copy `.env.example` to `.env.local` and add your Groq API key.
-3. Start the development server:
-
-   ```bash
-   npm run dev
-   ```
-4. Run the tests:
-
-   ```bash
-   npm test
-   ```
-5. With the development server still running, run the API smoke test in another terminal:
-
-   ```bash
-   npm run smoke
-   ```
-
-Open [http://localhost:3000](http://localhost:3000) to use the planner.
-
-## Environment variables
-
-| Variable | Purpose | Default in `.env.example` |
-|---|---|---|
-| `GROQ_API_KEY` | Server-side key used to call the Groq API; replace the placeholder with your key. | `your_groq_api_key_here` (placeholder) |
-| `GROQ_MODEL_MASTERMIND` | Groq chat model for Mastermind. | `openai/gpt-oss-120b` |
-| `GROQ_MODEL_WORKHORSE` | Groq chat model for Workhorse. | `openai/gpt-oss-20b` |
-| `GROQ_MODEL_FIXER` | Groq chat model for Workhorse revisions. | `openai/gpt-oss-120b` |
-| `GROQ_MODEL_ADVOCATE` | Groq chat model for Devil's Advocate. | `openai/gpt-oss-20b` |
-
-Model variables are optional overrides; when unset, the application uses the defaults in `src/lib/llm.ts`.
-
-## Prompts used
-
-Every builder prompt given to the lead AI and every helper-AI brief is recorded verbatim in [PROMPTS.md](PROMPTS.md). The app's system prompts, output shapes and rule-check documentation are in [prompts/agents.md](prompts/agents.md).
-
-| Agent | Prompt intent |
-|---|---|
-| Mastermind | Break the event brief into focused steps with assumptions, constraints and dependencies. |
-| Workhorse | Produce the requested schedule, budget or checklist section as validated JSON. |
-| Workhorse in fix mode | Apply review fixes to one section and return the full corrected section. |
-| Devil's Advocate | Review practical risks not already caught by rule checks, then approve or request revisions. |
-
-## How it was built
-
-Claude Code (lead), Antigravity CLI (Gemini) and GitHub Copilot CLI worked in parallel during the PromptWars build window. Claude Code led architecture, orchestration, rule checks, API integration and deployment; Antigravity CLI built plan-view components; Copilot CLI built the event form, agent timeline, utilities, tests and documentation. Each helper received a strict file-ownership brief to avoid conflicting edits.
+- **Live war room** — agent cards, an animated feed of every step, issue (with severity) and fix (before → after), and a round tracker: Draft → Round 1/3 → 2/3 → Verified ✓.
+- **Results fill in live** — Schedule, Budget (donut + table) and Checklist (T-30+ / T-7 / T-1 / event-day buckets) appear as each section is drafted, with flagged slots and budget lines highlighted.
+- **Risks & Fixes tab** — every issue by round, who caught it (rule or AI), whether it was fixed, and exactly what the Workhorse changed.
+- **What-if sliders** — budget −30…+30 %, guests −30…+50 %. Mastermind decides what must change, Workhorse adjusts the *current* plan, Devil's Advocate re-checks.
+- **Exports** — Copy as Markdown, Download `.ics` (schedule into your calendar), Download JSON, Print / Save PDF as a clean one-page A4 plan.
+- **Indian context by default** — ₹ with Indian grouping (₹1,25,000), four Indian presets (college fest, workshop, birthday, wedding reception), no invented vendor names or phone numbers.
+- **Robust** — Cancel any time, retry on errors, rate-limit back-off, last plan saved locally, responsive down to 375 px, keyboard-accessible controls.
 
 ## Screenshots
 
-_TODO: add screenshots_
+| Live war room | Risks & Fixes | Budget |
+|---|---|---|
+| ![War room](docs/screenshots/war-room.jpg) | ![Risks and fixes](docs/screenshots/risks-fixes.jpg) | ![Budget](docs/screenshots/budget.jpg) |
+
+## Tech stack
+
+- **Next.js 16** (App Router) + **React 19**, TypeScript, **Tailwind CSS v4**
+- **Groq** via `groq-sdk` — per-agent models (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`), JSON mode, 25 s timeout
+- **Zod** for request validation and agent-output validation (with an automatic retry that feeds the error back)
+- **Vitest** (42 tests: rule checks, exporters, the review loop with a mocked API), `tsx` smoke + end-to-end scripts
+- **GitHub Actions** CI (lint, test, build) · **Netlify** hosting
+
+The orchestrator runs in the browser; each agent call is one short, whitelisted `POST /api/agent` request, so no serverless function runs longer than a single model call.
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env.local   # then put your Groq key in .env.local
+npm run dev                   # http://localhost:3000
+```
+
+```bash
+npm test          # unit tests
+npm run smoke     # Mastermind -> one Workhorse step -> Devil's Advocate (needs npm run dev)
+npm run e2e       # every preset x2 + edge cases through the real loop (needs npm run dev)
+```
+
+## Environment variables
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `GROQ_API_KEY` | Groq API key, server-side only (never sent to the browser) | — (required) |
+| `GROQ_MODEL_MASTERMIND` | Model for Mastermind | `openai/gpt-oss-120b` |
+| `GROQ_MODEL_WORKHORSE` | Model for Workhorse drafts | `openai/gpt-oss-20b` |
+| `GROQ_MODEL_FIXER` | Model for Workhorse fixes | `openai/gpt-oss-120b` |
+| `GROQ_MODEL_ADVOCATE` | Model for Devil's Advocate | `openai/gpt-oss-20b` |
+
+## How it was built
+
+Built in one hackathon morning by **Claude Code** as the lead engineer, orchestrating two helper AIs **in parallel** from the terminal. Each helper got a strict brief listing the only files it may touch (no git, no new dependencies, shared types read-only), and Claude Code reviewed every change before committing it.
+
+| Who | Built |
+|---|---|
+| **Claude Code** (lead) | Architecture, shared types, Groq layer and API route, agent prompts, the orchestration loop (dependency waves, review rounds, revision log, safety net, what-if), rule checks, page wiring, reviews of all helper work, deployment |
+| **Antigravity CLI** (Gemini) | Plan views (schedule, budget donut, T-minus checklist, issues), How-it-works section, live `AgentFeed` war room, `RoundTracker` |
+| **GitHub Copilot CLI** | Event form + presets UI, first agent timeline, extra rule checks, ICS/JSON exporters, Vitest suites, CI workflow, README drafts |
+
+Every prompt — the ones given to Claude Code and every brief Claude Code sent to Antigravity and Copilot — is in **[PROMPTS.md](PROMPTS.md)**, verbatim.
+
+## Key prompts
+
+The three agent system prompts live in [`src/lib/prompts.ts`](src/lib/prompts.ts) (documented in [prompts/agents.md](prompts/agents.md)). All share one rule block: use the given currency, assume India when no city is given, never invent vendor names, brands or phone numbers, and reply with one JSON object only.
+
+- **Mastermind** — the project lead of an event-planning team. ROLE / INPUT / TASK / RULES / OUTPUT sections; returns `{ analysis, assumptions[], steps[{ id, section, title, instructions, dependsOn[] }] }` with 5–8 steps, hard numbers in every instruction and explicit assumptions.
+- **Workhorse** — the executor. Returns only the artifact for its section (schedule items, budget lines + reserve, or checklist tasks) plus a short note. In fix mode it must address **every issue id** and say how in `fixNotes`, returning the full corrected section.
+- **Devil's Advocate** — a skeptical reviewer whose job is to find what will go wrong. Gets the brief, the steps, the full draft and the rule findings; returns at most 6 new issues, each tied to a `stepId` with a concrete fix, covering weather/backup, lead times, buffers, crowd management, contingency (5–10%), accessibility and dietary options — or an empty list if the plan is solid.
 
 ## Security
 
-No secrets belong in the repository. `GROQ_API_KEY` is read and used on the server, not sent to the browser. `.env*` files are ignored; `.env.example` contains only a placeholder. The agent API validates request size and role, applies an in-memory per-IP rate limit, and returns safe provider error messages.
+`GROQ_API_KEY` is read only on the server and never sent to the browser. `.env*` is git-ignored (only `.env.example` with placeholders is committed). The API route accepts only the four agent roles (not an open LLM proxy), validates body shape and size with Zod, rate-limits each IP to 30 calls/minute, and returns safe error messages — never the key, raw provider errors or stack traces.
 
-Built for PromptWars × Syntax Squad by Hack2skill.
+---
+
+Built for **PromptWars × Syntax Squad** by **Hack2skill**.
