@@ -1,0 +1,114 @@
+// Shared contracts between the agents, the API stream and the UI.
+
+export type Section = "schedule" | "budget" | "checklist";
+export type AgentName = "mastermind" | "workhorse" | "devils_advocate" | "system";
+
+/** What the user types into the form. */
+export interface EventInput {
+  eventType: string; // e.g. "College tech fest"
+  date: string; // ISO date, "2026-12-20"
+  budget: number; // total budget in `currency`
+  guests: number;
+  currency: string; // "INR"
+  city?: string;
+  startTime?: string; // "HH:MM" 24h
+  endTime?: string; // "HH:MM" 24h
+  notes?: string; // free-text wishes / constraints
+}
+
+/** Mastermind output: one unit of work handed to the Workhorse. */
+export interface PlanStep {
+  id: string; // "S1"
+  section: Section;
+  title: string;
+  instructions: string;
+  assignee: "workhorse";
+  status: "pending" | "working" | "done" | "revised";
+}
+
+export interface ScheduleItem {
+  id: string;
+  start: string; // "HH:MM" 24h
+  end: string; // "HH:MM" 24h
+  title: string;
+  description?: string;
+  owner?: string; // who runs this slot
+}
+
+export interface BudgetLine {
+  id: string;
+  category: string; // "Food & beverages"
+  amount: number;
+  percent: number; // share of total budget, 0-100
+  notes?: string;
+}
+
+export interface BudgetPlan {
+  total: number; // the user's budget
+  currency: string;
+  lines: BudgetLine[];
+  reserve: number; // contingency kept aside, NOT in lines. Rule: sum(lines) + reserve <= total
+}
+
+export interface ChecklistItem {
+  id: string;
+  task: string;
+  category: string; // "Venue", "Food", "Promotion"...
+  dueDaysBefore: number; // 0 = on event day
+  dueDate?: string; // ISO date, filled by the server
+  owner?: string;
+  priority: "high" | "medium" | "low";
+}
+
+export interface EventPlan {
+  schedule: ScheduleItem[];
+  budget: BudgetPlan;
+  checklist: ChecklistItem[];
+}
+
+/** One problem found by the Devil's Advocate. */
+export interface Issue {
+  id: string;
+  section: Section;
+  severity: "critical" | "major" | "minor";
+  problem: string;
+  fix: string; // what the Workhorse must change
+  source: "rule" | "ai"; // deterministic code check vs LLM review
+  resolved?: boolean; // set true once a later review no longer finds it
+}
+
+export interface ReviewResult {
+  round: number; // 1-based
+  verdict: "approve" | "revise";
+  summary: string;
+  issues: Issue[];
+}
+
+export interface FinalResult {
+  input: EventInput;
+  plan: EventPlan;
+  steps: PlanStep[];
+  reviews: ReviewResult[];
+  risks: string[]; // remaining practical risks to watch
+  status: "approved" | "approved_with_warnings";
+  rounds: number; // how many review rounds ran
+}
+
+/** One line in the live NDJSON stream from POST /api/plan. */
+export interface AgentEvent {
+  id: string;
+  ts: number; // epoch ms
+  agent: AgentName;
+  kind:
+    | "thinking" // agent started working
+    | "message" // free text from the agent
+    | "steps" // mastermind produced steps (data: PlanStep[])
+    | "step_start" // data: PlanStep
+    | "step_done" // data: PlanStep
+    | "review" // data: ReviewResult
+    | "revision" // workhorse fixing (data: Issue[])
+    | "final" // data: FinalResult
+    | "error";
+  text: string;
+  data?: unknown;
+}
