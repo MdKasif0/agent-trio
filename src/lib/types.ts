@@ -23,6 +23,7 @@ export interface PlanStep {
   title: string;
   instructions: string;
   assignee: "workhorse";
+  dependsOn?: string[]; // ids of steps that must be done first
   status: "pending" | "working" | "done" | "revised";
 }
 
@@ -74,6 +75,7 @@ export interface Issue {
   problem: string;
   fix: string; // what the Workhorse must change
   source: "rule" | "ai"; // deterministic code check vs LLM review
+  stepId?: string; // plan step the issue targets (AI issues)
   resolved?: boolean; // set true once a later review no longer finds it
 }
 

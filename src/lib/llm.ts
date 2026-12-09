@@ -3,11 +3,22 @@ import Groq from "groq-sdk";
 
 // Each agent gets its own model. Groq rate limits are per model, so a full run
 // (8-12 calls) is spread across three token budgets instead of hammering one.
+// Defaults were picked from Groq's live /models list on event day: gpt-oss-120b (strong)
+// and gpt-oss-20b (fast). The reviewer shares the fast model's budget on the free tier.
+const env = process.env;
 export const MODELS = {
-  mastermind: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
-  workhorse: process.env.GROQ_WORKER_MODEL || "openai/gpt-oss-20b",
-  workhorse_fix: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
-  devils_advocate: process.env.GROQ_REVIEW_MODEL || "openai/gpt-oss-20b",
+  mastermind: env.GROQ_MODEL_MASTERMIND || env.GROQ_MODEL || "openai/gpt-oss-120b",
+  workhorse: env.GROQ_MODEL_WORKHORSE || env.GROQ_WORKER_MODEL || "openai/gpt-oss-20b",
+  workhorse_fix: env.GROQ_MODEL_FIXER || env.GROQ_MODEL || "openai/gpt-oss-120b",
+  devils_advocate: env.GROQ_MODEL_ADVOCATE || env.GROQ_REVIEW_MODEL || "openai/gpt-oss-20b",
+} as const;
+
+/** Planner and reviewer stay precise; the executor gets a little more creative room. */
+export const TEMPERATURES = {
+  mastermind: 0.3,
+  workhorse: 0.6,
+  workhorse_fix: 0.4,
+  devils_advocate: 0.3,
 } as const;
 export const MODEL = MODELS.mastermind;
 

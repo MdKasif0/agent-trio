@@ -27,7 +27,7 @@ const MastermindZ = z.object({
   analysis: z.string().default(""),
   assumptions: z.array(z.string()).default([]),
   steps: z
-    .array(z.object({ id: z.string().optional(), section: SectionZ, title: z.string(), instructions: z.string() }))
+    .array(z.object({ id: z.string().optional(), section: SectionZ, title: z.string(), instructions: z.string(), dependsOn: z.array(z.string()).default([]) }))
     .min(3),
 });
 const ScheduleZ = z.object({
@@ -41,11 +41,13 @@ const ScheduleZ = z.object({
     }),
   ),
   note: z.string().default(""),
+  fixNotes: z.array(z.string()).default([]),
 });
 const BudgetZ = z.object({
   lines: z.array(z.object({ category: z.string(), amount: z.coerce.number(), notes: z.string().optional() })),
   reserve: z.coerce.number().default(0),
   note: z.string().default(""),
+  fixNotes: z.array(z.string()).default([]),
 });
 const ChecklistZ = z.object({
   items: z.array(
@@ -58,12 +60,13 @@ const ChecklistZ = z.object({
     }),
   ),
   note: z.string().default(""),
+  fixNotes: z.array(z.string()).default([]),
 });
 const ReviewZ = z.object({
   verdict: z.enum(["approve", "revise"]).catch("revise"),
   summary: z.string().default(""),
   issues: z
-    .array(z.object({ section: SectionZ, severity: z.enum(["critical", "major", "minor"]).catch("minor"), problem: z.string(), fix: z.string() }))
+    .array(z.object({ stepId: z.string().optional(), section: SectionZ, severity: z.enum(["critical", "major", "minor"]).catch("minor"), problem: z.string(), fix: z.string() }))
     .default([]),
   risks: z.array(z.string()).default([]),
 });
@@ -121,7 +124,7 @@ async function workhorseSection(
   brief: string,
   input: EventInput,
   context: string,
-): Promise<{ plan: Partial<EventPlan>; note: string }> {
+): Promise<{ plan: Partial<EventPlan>; note: string; fixNotes: string[] }> {
   const user = `EVENT BRIEF
 ${brief}
 
@@ -140,17 +143,21 @@ async function callSection(section: Section, role: "workhorse" | "workhorse_fix"
   return chatJSON(role, user, ChecklistZ, opts);
 }
 
-function applySection(section: Section, raw: unknown, input: EventInput): { plan: Partial<EventPlan>; note: string } {
+function applySection(
+  section: Section,
+  raw: unknown,
+  input: EventInput,
+): { plan: Partial<EventPlan>; note: string; fixNotes: string[] } {
   if (section === "schedule") {
     const r = raw as z.infer<typeof ScheduleZ>;
-    return { plan: { schedule: toSchedule(r) }, note: r.note };
+    return { plan: { schedule: toSchedule(r) }, note: r.note, fixNotes: r.fixNotes };
   }
   if (section === "budget") {
     const r = raw as z.infer<typeof BudgetZ>;
-    return { plan: { budget: toBudget(r, input) }, note: r.note };
+    return { plan: { budget: toBudget(r, input) }, note: r.note, fixNotes: r.fixNotes };
   }
   const r = raw as z.infer<typeof ChecklistZ>;
-  return { plan: { checklist: toChecklist(r, input) }, note: r.note };
+  return { plan: { checklist: toChecklist(r, input) }, note: r.note, fixNotes: r.fixNotes };
 }
 
 function issueKey(i: Pick<Issue, "section" | "problem">) {
@@ -179,6 +186,7 @@ async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
     section: s.section,
     title: s.title,
     instructions: s.instructions,
+    dependsOn: s.dependsOn,
     assignee: "workhorse",
     status: "pending",
   }));
@@ -244,7 +252,7 @@ async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
 
     const ai = await chatJSON(
       "devils_advocate",
-      `EVENT BRIEF\n${brief}\n\nCURRENT PLAN\nSchedule: ${sectionJson(plan, "schedule")}\nBudget (total ${input.budget}): ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nRULE-CHECK PROBLEMS ALREADY FOUND (do not repeat)\n${ruleIssues.map((i) => `- [${i.severity}] ${i.problem}`).join("\n") || "none"}\n\nThis is review round ${round}. ${round > 1 ? "The Workhorse has applied your earlier fixes; only raise issues that still matter." : ""}`,
+      `EVENT BRIEF\n${brief}\n\nPLAN STEPS\n${steps.map((st) => `${st.id} [${st.section}] ${st.title}`).join("\n")}\n\nCURRENT PLAN\nSchedule: ${sectionJson(plan, "schedule")}\nBudget (total ${input.budget}): ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nRULE-CHECK PROBLEMS ALREADY FOUND (do not repeat)\n${ruleIssues.map((i) => `- [${i.severity}] ${i.problem}`).join("\n") || "none"}\n\nThis is review round ${round}. ${round > 1 ? "The Workhorse has applied your earlier fixes; only raise issues that still matter." : ""}`,
       ReviewZ,
       { temperature: 0.2, maxTokens: 2000 },
     );
@@ -279,7 +287,7 @@ async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
     const fixSections = [...new Set(blocking.map((i) => i.section))];
     emit("workhorse", "revision", `Fixing ${fixSections.join(", ")} based on ${blocking.length} issue(s)…`, blocking);
     // Sequential, not parallel: keeps us under the provider's tokens-per-minute limit.
-    const fixes: { sec: Section; res: { plan: Partial<EventPlan>; note: string } }[] = [];
+    const fixes: { sec: Section; res: { plan: Partial<EventPlan>; note: string; fixNotes: string[] } }[] = [];
     for (const sec of fixSections) {
       fixes.push(
         await (async () => {
@@ -287,7 +295,7 @@ async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
         const user = `EVENT BRIEF\n${brief}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${(["schedule", "budget", "checklist"] as Section[])
           .filter((x) => x !== sec)
           .map((x) => `${x}: ${sectionJson(plan, x)}`)
-          .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${list.map((i) => `- [${i.severity}] ${i.problem} FIX: ${i.fix}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
+          .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${list.map((i) => `- ${i.id} [${i.severity}] ${i.problem} FIX: ${i.fix}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
         return { sec, res: applySection(sec, await callSection(sec, "workhorse_fix", user), input) };
         })(),
       );
@@ -295,7 +303,11 @@ async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
     for (const { sec, res } of fixes) {
       Object.assign(plan, res.plan);
       steps.filter((s) => s.section === sec).forEach((s) => (s.status = "revised"));
-      emit("workhorse", "message", `Revised ${sec}. ${res.note}`);
+      emit(
+        "workhorse",
+        "message",
+        `Revised ${sec}. ${res.fixNotes.length ? res.fixNotes.slice(0, 4).join(" · ") : res.note}`,
+      );
     }
   }
 

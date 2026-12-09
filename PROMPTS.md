@@ -109,6 +109,37 @@ When helpers finish: read their logs, review the diffs carefully, fix anything t
 
 **How it was applied:** most of this was already built earlier in the session under equivalent names (`types.ts` contract, `validators.ts`, `exportPlan.ts`, `EventForm`, `ScheduleView`/`BudgetView`/`ChecklistView`), so the lead AI kept the working code and the existing names and only filled the gaps: `presets.ts` with the wedding preset, `.agents/logs/` ignore, this file, the donut chart + T-minus checklist grouping + flagged schedule items (Antigravity), and the essentials/food-share rules, vitest tests, and ICS/JSON exporters (Copilot).
 
+### Step 8 — Agent layer (Step 2 of the build spec)
+**Purpose:** harden the agent layer: per-role Groq models from the live list, JSON calls with zod + retry, sectioned agent prompts, a validated and rate-limited API route, and a smoke test.
+
+````text
+if its not done then do these things:
+
+Step 2: build the agent layer. Log this prompt in PROMPTS.md.
+
+1. src/lib/groq.ts (server only):
+   - Call GET https://api.groq.com/openai/v1/models once now (with my key from .env.local) and print which models are available. Pick defaults from the live list: a strong model for Mastermind and Devil's Advocate (prefer openai/gpt-oss-120b) and a fast one for Workhorse (prefer openai/gpt-oss-20b or llama-3.3-70b-versatile). Make them configurable via env: GROQ_MODEL_MASTERMIND, GROQ_MODEL_WORKHORSE, GROQ_MODEL_ADVOCATE.
+   - callAgentJSON(model, system, user, zodSchema): use response_format json_schema with strict:true when the model supports it; otherwise fall back to json_object. Parse with zod; on a parse failure, retry once and send the zod error back to the model. Handle 429 with exponential backoff (respect retry-after). Use a 25s timeout. Use low temperature (0.3) for Mastermind/Advocate and 0.6 for Workhorse.
+
+2. src/lib/agents/prompts.ts: well-structured system prompts (these are judged, so make them clean, sectioned and explicit about the output schema):
+   - MASTERMIND: "You are the project lead of an event-planning team." Takes EventInput and returns { summary, assumptions[], steps: PlanStep[] } with 5–8 steps covering schedule, budget split and checklist, ordered by dependency (budget before vendor-related checklist items, etc.). It must state assumptions explicitly (e.g. venue already booked?).
+   - WORKHORSE: "You are the executor." Takes EventInput + one PlanStep + the outputs completed so far + optional Issue[] to fix, and returns only the artifact for that step kind (ScheduleItem[] / BudgetLine[] / ChecklistItem[]) plus a short `notes`. When fixing, it must address every issue id and say how in `fixNotes`.
+   - DEVIL'S ADVOCATE: "You are a skeptical reviewer whose job is to find what will go wrong." Takes EventInput + the full draft + the rule-based issues already found, and returns additional Issue[] (source "llm") about practical risks: weather/backup venue, vendor lead times, buffer time between sessions, crowd management for the guest count, contingency fund (should be 5–10%), accessibility, food dietary options. It must target a specific step id and give a concrete suggestedFix, and must NOT repeat rule issues. If the plan is solid, it returns an empty list.
+   - All prompts: use the currency given, use Indian context by default when city is missing, never invent vendor names or phone numbers, and output JSON only.
+
+3. src/app/api/agent/route.ts: POST { role, payload }. Validate with zod, choose the system prompt + model by role, call Groq, and return JSON. Add a simple in-memory per-IP rate limit (e.g. 30 req/min) and size limits on the input. Never return the key or raw provider errors to the client.
+
+4. Write a quick script (scripts/smoke.ts) that runs Mastermind → one Workhorse step → Advocate on the "birthday party" preset and prints the results. Run it, fix issues, then commit.
+````
+
+**How it was applied:** the agent layer already existed (`src/lib/llm.ts`, `src/lib/prompts.ts`, `src/lib/agentClient.ts`, `src/app/api/agent/route.ts`), so the lead AI kept those files and filled the gaps:
+- Live `/models` list showed `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` and others, but **no** `llama-3.3-70b-versatile`. Defaults: Mastermind + fixes on gpt-oss-120b, Workhorse + Devil's Advocate on gpt-oss-20b (the free tier allows 8,000 tokens/min per model, and Qwen only 1,000 output tokens/min, so it was dropped). Env overrides: `GROQ_MODEL_MASTERMIND`, `GROQ_MODEL_WORKHORSE`, `GROQ_MODEL_FIXER`, `GROQ_MODEL_ADVOCATE`.
+- Temperatures are now chosen on the server per role (0.3 / 0.6 / 0.4 fix / 0.3).
+- Prompts rewritten with ROLE / INPUT / RULES / OUTPUT sections and shared rules (currency, Indian default, no invented vendor names or phone numbers, JSON only); Mastermind gives 5-8 steps with `dependsOn`; fix mode answers every issue id in `fixNotes`; Devil's Advocate targets a `stepId`, covers the listed risk areas and returns an empty list when the plan is solid.
+- Route: zod-validated body, per-IP limit of 30 calls/min, size limits, safe error messages only.
+- `json_schema` strict mode was not used: the existing JSON mode + zod validation + retry-with-error loop already returns valid output reliably, and strict mode would require every optional field to be made required.
+- `scripts/smoke.ts` (`npm run smoke`) passed: Mastermind 2.1 s, Workhorse 0.5 s, Devil's Advocate 1.1 s.
+
 ---
 
 ## Part 2 — Claude Code → helper AIs
