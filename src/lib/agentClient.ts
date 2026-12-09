@@ -63,7 +63,8 @@ async function post(
     if (data.quota === "daily") throw new QuotaError(data.error || "Today's AI quota is used up.");
     // back off on rate limits / transient provider errors
     if ((res.status === 429 || res.status >= 500) && attempt < 2) {
-      const wait = data.retryAfter ? Math.min(data.retryAfter, 20) * 1000 : 2000 * (attempt + 1);
+      // Gemini's free tier is limited per minute: wait as long as the server says (max 30 s).
+      const wait = data.retryAfter ? Math.min(data.retryAfter, 30) * 1000 : 4000 * (attempt + 1);
       onWait?.(Math.round(wait / 1000));
       await sleep(wait, signal);
       continue;

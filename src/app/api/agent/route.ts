@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { allExhausted, availableModels, completeJSON, isRateLimit, markExhausted, modelChain, MODELS, TEMPERATURES } from "@/lib/llm";
+import { allExhausted, availableModels, completeJSON, isRateLimit, markExhausted, modelChain, MODELS, TEMPERATURES, THINKING } from "@/lib/llm";
 import { DEVILS_ADVOCATE_SYSTEM, MASTERMIND_SYSTEM, WORKHORSE_FIX_SYSTEM, WORKHORSE_SYSTEM } from "@/lib/prompts";
 
 // Only these four agent personas can be called: this route is not an open LLM proxy.
@@ -108,6 +108,7 @@ export async function POST(request: Request) {
         const text = await completeJSON([{ role: "system", content: SYSTEM_PROMPTS[role] }, ...messages], {
           model,
           temperature: TEMPERATURES[role],
+          thinking: THINKING[role],
           maxTokens: maxTokens ?? 3000,
         });
         cacheSet(key, text, model);
@@ -122,10 +123,10 @@ export async function POST(request: Request) {
     throw lastErr;
   } catch (e) {
     // Never forward the key or raw provider errors to the client: log them, return a safe message.
-    const err = e as { status?: number; message?: string; headers?: Headers };
+    const err = e as { status?: number; message?: string; headers?: Headers; retryAfter?: number };
     const tooLarge = err.message?.includes("Request too large");
     const status = tooLarge ? 413 : err.status === 429 ? 429 : 502;
-    const retryAfter = err.headers?.get?.("retry-after");
+    const retryAfter = err.retryAfter ?? err.headers?.get?.("retry-after");
     // Every model is out of its daily budget: tell the browser not to keep retrying.
     if (err.status === 429 && allExhausted(modelChain(MODELS[role]))) {
       console.error("agent route: all models over their daily limit", role);
@@ -135,7 +136,7 @@ export async function POST(request: Request) {
       ? "This request is larger than the AI provider's per-minute limit for this model."
       : err.status === 429
         ? "The AI provider is rate-limiting us. Wait a few seconds and try again."
-        : err.message?.includes("GROQ_API_KEY")
+        : err.message?.includes("_API_KEY is not set")
           ? "The server is not configured with an AI key yet."
           : "The AI provider returned an error.";
     console.error("agent route error:", role, err.status, err.message?.slice(0, 300));

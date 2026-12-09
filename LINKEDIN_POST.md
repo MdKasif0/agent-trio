@@ -9,7 +9,7 @@ What makes it different:
 • **Code checks the maths, AI checks the common sense.** Budget sums, time clashes and deadlines are verified in code; "Verified ✓" only when nothing critical is left. An impossible ₹2,000-for-100-guests brief gets flagged honestly, not faked.
 • **What-if sliders** re-plan the current plan when the budget or guest count changes, instead of starting over.
 
-Built in one morning with Claude Code leading Antigravity CLI and GitHub Copilot CLI in parallel, on Groq.
+Built in one morning with Claude Code leading Antigravity CLI and GitHub Copilot CLI in parallel, running on Gemini 3.5 Flash-Lite and Google Cloud Run.
 
 🔗 Try it (on Google Cloud Run): https://agent-trio-42869542682.asia-south1.run.app
 💻 Code + every prompt: https://github.com/MdKasif0/agent-trio

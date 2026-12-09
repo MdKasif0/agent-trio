@@ -58,7 +58,7 @@ Impossible briefs are handled honestly: **₹2,000 for 100 guests** is flagged u
 - **Exports** — Copy as Markdown, Download `.ics` (schedule into your calendar), Download JSON, Print / Save PDF as a clean one-page A4 plan.
 - **Indian context by default** — ₹ with Indian grouping (₹1,25,000), four Indian presets (college fest, workshop, birthday, wedding reception), no invented vendor names or phone numbers.
 - **Paper & Ink design** — a warm, editorial design system with light and dark themes (follows your system setting, no flash on load), agent colours instead of generic "AI" gradients, and small, purposeful micro-interactions that respect reduced-motion. Spec in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
-- **Light on the API** — identical agent requests are answered from a server cache (re-running a preset costs nothing), a rate-limited model falls back to another Groq model with its own quota, plain overspend is fixed in code instead of by another model call, an unchanged plan is not re-reviewed, and fix prompts carry short summaries instead of full JSON. When the free daily quota is gone the app says so once instead of retrying.
+- **Light on the API** — identical agent requests are answered from a server cache (re-running a preset costs nothing), a rate-limited model can fall back to another model with its own quota, plain overspend is fixed in code instead of by another model call, an unchanged plan is not re-reviewed, and fix prompts carry short summaries instead of full JSON. When the free daily quota is gone the app says so once instead of retrying.
 - **Robust** — Cancel any time, retry on errors, rate-limit back-off, last plan saved locally, responsive down to 375 px, keyboard-accessible controls.
 
 ## Screenshots
@@ -70,10 +70,10 @@ Impossible briefs are handled honestly: **₹2,000 for 100 guests** is flagged u
 ## Tech stack
 
 - **Next.js 16** (App Router) + **React 19**, TypeScript, **Tailwind CSS v4** (CSS-variable design tokens, light + dark)
-- **Groq** via `groq-sdk` — per-agent models (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`), JSON mode, 25 s timeout
+- **Google AI Studio — Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`) for all three agents, via the Gemini API's `generateContent` in JSON mode; planner and critic think at `low`, the builder at `minimal`; 25 s timeout. Optional Groq fallback via `groq-sdk` (earlier versions of the app ran on Groq)
 - **Zod** for request validation and agent-output validation (with an automatic retry that feeds the error back)
 - **Vitest** (42 tests: rule checks, exporters, the review loop with a mocked API), `tsx` smoke + end-to-end scripts
-- **Google Cloud Run** (asia-south1, Mumbai) from the repo's `Dockerfile` — Next.js standalone server built by Cloud Build, scales to zero, max 3 instances; the Groq key is a runtime env var, never in the image
+- **Google Cloud Run** (asia-south1, Mumbai) from the repo's `Dockerfile` — Next.js standalone server built by Cloud Build, scales to zero, max 3 instances; the Gemini key is a runtime env var, never in the image
 - **GitHub Actions** CI (lint, test, build) · **Netlify** mirror
 
 The orchestrator runs in the browser; each agent call is one short, whitelisted `POST /api/agent` request, so no serverless function runs longer than a single model call.
@@ -82,7 +82,7 @@ The orchestrator runs in the browser; each agent call is one short, whitelisted 
 
 ```bash
 npm install
-cp .env.example .env.local   # then put your Groq key in .env.local
+cp .env.example .env.local   # then put your Gemini key (aistudio.google.com/apikey) in .env.local
 npm run dev                   # http://localhost:3000
 ```
 
@@ -97,7 +97,7 @@ npm run e2e       # every preset x2 + edge cases through the real loop (needs np
 
 ```bash
 gcloud run deploy agent-trio --source . --region asia-south1 --allow-unauthenticated --max-instances 3
-gcloud run services update agent-trio --region asia-south1 --update-env-vars "GROQ_API_KEY=$(grep '^GROQ_API_KEY=' .env.local | cut -d= -f2-)"
+gcloud run services update agent-trio --region asia-south1 --update-env-vars "GEMINI_API_KEY=$(grep '^GEMINI_API_KEY=' .env.local | cut -d= -f2-)"
 ```
 
 Cloud Build builds the `Dockerfile` (Next.js `output: "standalone"`, enabled by `NEXT_STANDALONE=1` inside the image only), and the key is added to the service afterwards so it never enters the image or the repo.
@@ -106,12 +106,11 @@ Cloud Build builds the `Dockerfile` (Next.js `output: "standalone"`, enabled by 
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `GROQ_API_KEY` | Groq API key, server-side only (never sent to the browser) | — (required) |
-| `GROQ_MODEL_MASTERMIND` | Model for Mastermind | `openai/gpt-oss-120b` |
-| `GROQ_MODEL_WORKHORSE` | Model for Workhorse drafts | `openai/gpt-oss-20b` |
-| `GROQ_MODEL_FIXER` | Model for Workhorse fixes | `openai/gpt-oss-120b` |
-| `GROQ_MODEL_ADVOCATE` | Model for Devil's Advocate | `openai/gpt-oss-20b` |
-| `GROQ_FALLBACK_MODELS` | Models tried in order when one is rate-limited (each has its own Groq quota) | `qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b` |
+| `GEMINI_API_KEY` | Google AI Studio key, server-side only (never sent to the browser) | — (required) |
+| `GEMINI_MODEL` | Model for every agent | `gemini-3.5-flash-lite` |
+| `GEMINI_MODEL_MASTERMIND` / `_WORKHORSE` / `_FIXER` / `_ADVOCATE` | Per-agent override | `GEMINI_MODEL` |
+| `FALLBACK_MODELS` | Models tried in order when the main one is rate-limited (`gemini-*` via Gemini, others via Groq) | none (Gemini only) |
+| `GROQ_API_KEY` | Optional, only if `FALLBACK_MODELS` names a Groq model | — |
 
 ## How it was built
 
@@ -119,7 +118,7 @@ Built in one hackathon morning by **Claude Code** as the lead engineer, orchestr
 
 | Who | Built |
 |---|---|
-| **Claude Code** (lead) | Architecture, shared types, Groq layer and API route, agent prompts, the orchestration loop (dependency waves, review rounds, revision log, safety net, what-if), rule checks, page wiring, reviews of all helper work, deployment |
+| **Claude Code** (lead) | Architecture, shared types, model layer (Gemini, with optional Groq fallback) and API route, agent prompts, the orchestration loop (dependency waves, review rounds, revision log, safety net, what-if), rule checks, page wiring, reviews of all helper work, deployment |
 | **Antigravity CLI** (Gemini) | Plan views (schedule, budget donut, T-minus checklist, issues), How-it-works section, live `AgentFeed` war room, `RoundTracker` |
 | **GitHub Copilot CLI** | Event form + presets UI, first agent timeline, extra rule checks, ICS/JSON exporters, Vitest suites, CI workflow, README drafts |
 
@@ -135,7 +134,7 @@ The three agent system prompts live in [`src/lib/prompts.ts`](src/lib/prompts.ts
 
 ## Security
 
-`GROQ_API_KEY` is read only on the server and never sent to the browser. `.env*` is git-ignored (only `.env.example` with placeholders is committed). The API route accepts only the four agent roles (not an open LLM proxy), validates body shape and size with Zod, rate-limits each IP to 30 calls/minute, and returns safe error messages — never the key, raw provider errors or stack traces.
+`GEMINI_API_KEY` (and the optional `GROQ_API_KEY`) is read only on the server and never sent to the browser. `.env*` is git-ignored (only `.env.example` with placeholders is committed). The API route accepts only the four agent roles (not an open LLM proxy), validates body shape and size with Zod, rate-limits each IP to 30 calls/minute, and returns safe error messages — never the key, raw provider errors or stack traces.
 
 ---
 

@@ -309,7 +309,7 @@ export default function Home() {
           {!started && (
             <section className="pb-10 pt-12 text-center sm:pb-14 sm:pt-20">
               <p className="chip chip-neutral mx-auto animate-enter">
-                <span className="live-dot bg-ok" /> PromptWars × Syntax Squad · runs on Groq
+                <span className="live-dot bg-ok" /> PromptWars × Syntax Squad · Gemini on Google Cloud
               </p>
               <h1
                 className="mx-auto mt-6 max-w-4xl animate-enter font-display text-[44px] leading-[1.02] tracking-[-0.015em] text-ink sm:text-[64px] lg:text-[76px]"

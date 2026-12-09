@@ -291,6 +291,28 @@ Follow-ups during the deploy, verbatim: "Signed in", "i will login with another 
 
 ---
 
+### Step 18 — Gemini on the free trial?
+**Purpose:** ask whether the Google Cloud free-trial credits can pay for Gemini models, and their limits.
+
+````text
+can i use gemini models instead of groq models from the free trial of google cloud? what are the models i can use and what are their limits. answer in short
+````
+
+**How it was applied:** answered, no code change. Google's free-trial terms say the $300 credit can't pay for Gemini/Vertex AI for sign-ups on or after 16 Nov 2026; the free route is the Gemini API free tier in Google AI Studio (separate key, per-minute and per-day limits).
+
+---
+
+### Step 19 — Switch the agents to Gemini 3.5 Flash-Lite
+**Purpose:** replace Groq with the Google AI Studio API.
+
+````text
+instead of using groq api use google ai studio api. use this model in that: Gemini 3.5 Flash Lite
+````
+
+**How it was applied:** `src/lib/llm.ts` now calls the Gemini API (`generateContent`, `gemini-3.5-flash-lite`) for all four agent roles: JSON output via `responseMimeType`, the agent prompt as `systemInstruction`, no `temperature` (Gemini 3.5 ignores sampling parameters), thinking `low` for Mastermind, the fixer and the Devil's Advocate and `minimal` for the Workhorse, with room in `maxOutputTokens` for thinking tokens. Gemini's 429 `RetryInfo` delay is passed to the browser, which waits that long (max 30 s); per-day quota errors mark the model as used up. Groq is only used if `FALLBACK_MODELS` names a Groq model. Route tests now use a fake Gemini endpoint (51 tests).
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).
