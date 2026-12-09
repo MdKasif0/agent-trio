@@ -363,6 +363,21 @@ Plan readiness score. An animated 0–100 dial with a breakdown: budget health, 
 
 ---
 
+### Step 24 — Share link + QR, WhatsApp checklist, countdown
+**Purpose:** make the plan useful after planning.
+
+````text
+add Useful after planning: 
+
+7. Share link and QR code. The whole plan is packed into a link, so guests or teammates can open the day-of schedule on their phones. No database needed. ~20 min
+8. WhatsApp-ready checklist. One tap copies the T-7, T-1 and event-day tasks, formatted with emojis for a group chat. ~10 min
+9. Countdown. "12 days to go · 3 tasks due this week" on the result. ~10 min
+````
+
+**How it was applied:** `src/lib/share.ts` packs the event, schedule and checklist into compact tuples, deflate-compresses them with the browser's `CompressionStream` and base64url-encodes them into the URL fragment (`/plan#p=…`) — the fragment is never sent to the server, so nothing is stored. Decoding is validated with Zod and returns null for broken links. New `/plan` page shows a phone-friendly day-of schedule and checklist with a countdown. A "Take it with you" card on the result has the countdown badge, the share link (native share sheet on phones, copy elsewhere), a QR code drawn locally with the `qrcode` package (tap to enlarge), and a WhatsApp-formatted checklist (final week, day before, event day, `*bold*`, ❗ for high priority) with Copy and Open WhatsApp buttons. 5 new tests (63 total).
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).

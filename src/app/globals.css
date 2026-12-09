@@ -903,3 +903,45 @@ html.theme-switching *::after {
   .drill-card.is-running, .readiness-bar { animation: none; }
   .drill-card:hover:not(:disabled), .drill-card:hover:not(:disabled) .drill-emoji { transform: none; }
 }
+
+/* ── Take it with you: countdown, QR, WhatsApp preview ──────────────── */
+@layer components {
+  .countdown-badge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 92px;
+    padding: 10px 14px;
+    border-radius: 16px;
+    background: var(--brand-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent);
+  }
+  .countdown-num {
+    font-family: var(--font-display);
+    font-size: 40px;
+    line-height: 1;
+    color: var(--brand);
+    font-variant-numeric: tabular-nums;
+    animation: pop 420ms var(--ease-out) both;
+  }
+  .countdown-unit {
+    margin-top: 4px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .qr-frame {
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: var(--shadow-card), inset 0 0 0 1px var(--line);
+  }
+  .wa-preview {
+    font-family: var(--font-sans);
+    color: var(--ink-2);
+    background: color-mix(in srgb, var(--ok) 7%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 22%, transparent);
+  }
+}

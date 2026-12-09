@@ -10,6 +10,7 @@ import RoundTracker from "@/components/RoundTracker";
 import ThemeToggle from "@/components/ThemeToggle";
 import WhatIfPanel from "@/components/WhatIfPanel";
 import DrillPanel from "@/components/DrillPanel";
+import TakeItWithYou from "@/components/TakeItWithYou";
 import ReadinessDial from "@/components/ReadinessDial";
 import type { Drill } from "@/lib/drills";
 import BudgetView from "@/components/plan/BudgetView";
@@ -633,6 +634,7 @@ export default function Home() {
                     ))}
                 </div>
 
+                {result && <TakeItWithYou result={result} />}
                 {result && (
                   <DrillPanel
                     input={result.input}
