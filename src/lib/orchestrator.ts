@@ -611,9 +611,11 @@ const WhatIfZ = z.object({
  * What-if: re-plan an existing result under new constraints instead of starting from scratch.
  * Mastermind decides which sections must change, Workhorse adjusts only those, Devil's Advocate re-checks.
  */
+export type WhatIfChange = { budget: number; guests: number; drill?: { title: string; scenario: string } };
+
 export async function runWhatIf(
   prev: FinalResult,
-  change: { budget: number; guests: number },
+  change: WhatIfChange,
   onEvent: (e: AgentEvent) => void,
   signal?: AbortSignal,
 ): Promise<FinalResult> {
@@ -624,7 +626,7 @@ export async function runWhatIf(
 
 async function whatIfInner(
   prev: FinalResult,
-  change: { budget: number; guests: number },
+  change: WhatIfChange,
   emit: Emit,
   signal?: AbortSignal,
 ): Promise<FinalResult> {
@@ -640,15 +642,24 @@ async function whatIfInner(
   ]
     .filter(Boolean)
     .join(", ");
-  emit("system", "message", `What-if: ${changeText || "no change"}. Revising the current plan instead of starting over.`);
+  const drill = change.drill;
+  const numbersChanged = input.budget !== old.budget || input.guests !== old.guests;
+  const situation = drill ? `DISASTER DRILL: ${drill.title}. ${drill.scenario}${changeText ? ` (${changeText})` : ""}` : changeText;
+  emit(
+    "system",
+    "message",
+    drill
+      ? `Disaster drill: ${drill.title}. ${drill.scenario} Revising the current plan to survive it.`
+      : `What-if: ${changeText || "no change"}. Revising the current plan instead of starting over.`,
+  );
 
   // 1. Mastermind decides what has to change
-  emit("mastermind", "thinking", "Working out which parts of the plan the new numbers affect…");
+  emit("mastermind", "thinking", drill ? `Working out what "${drill.title}" breaks in the plan…` : "Working out which parts of the plan the new numbers affect…");
   let steps: PlanStep[];
   try {
     const mm = await chatJSON(
       "mastermind",
-      `EVENT BRIEF (UPDATED)\n${brief}\n\nWHAT-IF CHANGE\n${changeText}\n\nCURRENT PLAN (built for the old numbers)\nSchedule: ${sectionJson(plan, "schedule")}\nBudget: ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nThis is a WHAT-IF REVISION, not a new plan. Return 1-4 steps ONLY for the sections that must change because of the new numbers (the budget always changes when the budget or guest count changes; the schedule only if crowd size affects timings; the checklist only if new tasks are needed). Each step's instructions must say exactly what to change and by how much. Use the same JSON shape (analysis, steps); assumptions are optional.`,
+      `EVENT BRIEF (UPDATED)\n${brief}\n\n${drill ? "WHAT WENT WRONG" : "WHAT-IF CHANGE"}\n${situation}\n\nCURRENT PLAN (built for the old numbers)\nSchedule: ${sectionJson(plan, "schedule")}\nBudget: ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nThis is a WHAT-IF REVISION, not a new plan. Return 1-4 steps ONLY for the sections that must change because of ${drill ? "this situation" : "the new numbers"} (the budget must change when the budget or guest count changes; the schedule only if timings are affected; the checklist only if new tasks are needed). Each step's instructions must say exactly what to change and by how much. Use the same JSON shape (analysis, steps); assumptions are optional.`,
       WhatIfZ,
       { maxTokens: 1200, signal },
     );
@@ -667,7 +678,10 @@ async function whatIfInner(
     emit("mastermind", "error", `Mastermind failed (${(e as Error).message}). Re-balancing the budget only.`);
     steps = [];
   }
-  if (!steps.some((s) => s.section === "budget")) {
+  if (!steps.length && drill) {
+    steps.push({ id: "W1", section: "checklist", title: `Prepare for: ${drill.title}`, instructions: `Add the tasks needed to handle this: ${drill.scenario}`, assignee: "workhorse", status: "pending" });
+  }
+  if ((numbersChanged || !drill) && !steps.some((s) => s.section === "budget")) {
     steps.unshift({ id: "W0", section: "budget", title: "Re-balance the budget", instructions: `Re-split the budget for the new total ${input.budget} ${c} and ${input.guests} guests.`, assignee: "workhorse", status: "pending" });
   }
   emit("mastermind", "steps", `Sent ${steps.length} change(s) to the Workhorse.`, steps);
@@ -685,7 +699,7 @@ async function whatIfInner(
     });
     const user = `EVENT BRIEF (UPDATED)\n${brief}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${SECTIONS.filter((x) => x !== sec)
       .map((x) => `${x}: ${sectionJson(plan, x)}`)
-      .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${mine.map((st) => `- ${st.id} [major] What-if change (${changeText}). FIX: ${st.instructions}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
+      .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${mine.map((st) => `- ${st.id} [major] ${drill ? "Disaster drill" : "What-if change"} (${situation}). FIX: ${st.instructions}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
     await reviseSection({
       section: sec,
       round: 0,
@@ -707,5 +721,5 @@ async function whatIfInner(
   }
 
   // 3. Devil's Advocate re-checks with the normal loop
-  return reviewLoop({ input, brief, steps, plan, emit, signal, revisionLog, whatIf: { budgetFrom: old.budget, guestsFrom: old.guests } });
+  return reviewLoop({ input, brief, steps, plan, emit, signal, revisionLog, whatIf: { budgetFrom: old.budget, guestsFrom: old.guests, ...(drill ? { drill: `${drill.title}` } : {}) } });
 }

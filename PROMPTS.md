@@ -337,6 +337,32 @@ ok the time has been extended. instead of MM,WH,DA use professional svg based on
 
 ---
 
+### Step 22 — Ideas for creative features
+**Purpose:** ask what creative features could be added.
+
+````text
+what all creative things i can add in it?
+````
+
+**How it was applied:** answered with 12 ideas ranked by judging impact, no code change.
+
+---
+
+### Step 23 — Disaster drills and a readiness score
+**Purpose:** build two of the suggested features.
+
+````text
+make this:
+
+Disaster drills. One-click chaos cards like "🌧️ It rains", "🚫 The caterer cancels" or "👥 50 extra guests". The Trio re-plans live and the war room shows what changed. This builds on the what-if feature you already have. ~20 min
+
+Plan readiness score. An animated 0–100 dial with a breakdown: budget health, timing buffers, risks covered and essentials.
+````
+
+**How it was applied:** `src/lib/drills.ts` defines six drills (rain, caterer cancels, 50 extra guests, power cut, sponsor pulls out, chief guest late); two also change the numbers. `runWhatIf` now takes an optional drill: Mastermind gets a "WHAT WENT WRONG" section and picks only the sections that must change (no forced budget step when the money and guests are unchanged), Workhorse fixes them, the Devil's Advocate re-checks, and the result header reads "survived drill: …". `src/lib/readiness.ts` scores the finished plan in code — no AI call — from four 25-point parts (budget health incl. a 5–15% reserve, timing buffers between slots, open AI risks, checklist essentials), shown as an animated 270° dial with bars (`ReadinessDial`). New tests cover the drill flow and the score (58 tests). Checked live: "It rains" added a covered-arrival task and stayed Verified ✓, score 85.
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).

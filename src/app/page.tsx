@@ -9,13 +9,16 @@ import PrintPlan from "@/components/PrintPlan";
 import RoundTracker from "@/components/RoundTracker";
 import ThemeToggle from "@/components/ThemeToggle";
 import WhatIfPanel from "@/components/WhatIfPanel";
+import DrillPanel from "@/components/DrillPanel";
+import ReadinessDial from "@/components/ReadinessDial";
+import type { Drill } from "@/lib/drills";
 import BudgetView from "@/components/plan/BudgetView";
 import ChecklistView from "@/components/plan/ChecklistView";
 import RisksFixesView from "@/components/plan/RisksFixesView";
 import ScheduleView from "@/components/plan/ScheduleView";
 import { planToICS, planToJSON, planToMarkdown } from "@/lib/exportPlan";
 import { formatCount, formatMoney } from "@/lib/format";
-import { runTrio, runWhatIf } from "@/lib/orchestrator";
+import { runTrio, runWhatIf, type WhatIfChange } from "@/lib/orchestrator";
 import type { AgentEvent, EventInput, EventPlan, FinalResult, Issue, ReviewResult, RoundInfo } from "@/lib/types";
 
 // The form reads today's date, so it renders in the browser only (no prerender mismatch).
@@ -264,13 +267,14 @@ export default function Home() {
   );
 
   const whatIf = useCallback(
-    (change: { budget: number; guests: number }) => {
+    (change: WhatIfChange) => {
       if (!result) return;
       const prev = result;
       const run = () => {
         setResult(null);
         setInput({ ...prev.input, budget: change.budget, guests: change.guests });
         setTab("risks");
+        workRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
         void execute((onEvent, signal) => runWhatIf(prev, change, onEvent, signal));
       };
       retryRef.current = run;
@@ -532,7 +536,9 @@ export default function Home() {
                             <span className="font-mono tabular-nums">{result.rounds}</span> round{result.rounds > 1 ? "s" : ""} ·{" "}
                             <span className="font-mono tabular-nums">{caught}</span> issue{caught === 1 ? "" : "s"} caught ·{" "}
                             <span className="font-mono tabular-nums">{fixed}</span> fixed
-                            {result.whatIf
+                            {result.whatIf?.drill
+                              ? ` · survived drill: ${result.whatIf.drill}`
+                              : result.whatIf
                               ? ` · what-if from ${formatMoney(result.whatIf.budgetFrom, result.input.currency)} / ${result.whatIf.guestsFrom} guests`
                               : ""}
                           </>
@@ -551,6 +557,8 @@ export default function Home() {
                       />
                     )}
                   </div>
+
+                  {result && <ReadinessDial key={result.revisionLog.length + result.rounds + (result.whatIf?.drill ?? "")} result={result} />}
 
                   <div className="mt-4 max-w-full overflow-x-auto">
                     <div role="tablist" aria-label="Plan sections" className="tabs" onKeyDown={onTabKey}>
@@ -625,6 +633,20 @@ export default function Home() {
                     ))}
                 </div>
 
+                {result && (
+                  <DrillPanel
+                    input={result.input}
+                    disabled={running}
+                    onRun={(d: Drill) => {
+                      const c = d.apply?.(result.input) ?? {};
+                      whatIf({
+                        budget: c.budget ?? result.input.budget,
+                        guests: c.guests ?? result.input.guests,
+                        drill: { title: d.title, scenario: d.scenario },
+                      });
+                    }}
+                  />
+                )}
                 {result && (
                   <WhatIfPanel key={`${result.input.budget}-${result.input.guests}`} input={result.input} disabled={running} onRun={whatIf} />
                 )}

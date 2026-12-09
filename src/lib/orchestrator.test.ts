@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { enforceBudget, runTrio, sectionWaves } from "./orchestrator";
+import { enforceBudget, runTrio, runWhatIf, sectionWaves } from "./orchestrator";
+import { readiness } from "./readiness";
 import type { AgentEvent, EventInput, EventPlan, PlanStep } from "./types";
 
 // ---------- fixtures: a birthday plan that passes every rule check ----------
@@ -273,5 +274,58 @@ describe("enforceBudget (safety net)", () => {
       budget: { total: 20000, currency: "INR", reserve: 1000, lines: [{ id: "B1", category: "Venue", amount: 5000, percent: 25 }] },
     };
     expect(enforceBudget(plan, input, 1)).toEqual([]);
+  });
+});
+
+describe("disaster drills", () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("re-plans the current plan around a drill and records it on the result", async () => {
+    mockAgents([APPROVE]);
+    const first = await runTrio(input, () => {});
+    const { fetchMock } = mockAgents([APPROVE]);
+    const events: AgentEvent[] = [];
+    const drilled = await runWhatIf(
+      first,
+      { budget: input.budget, guests: input.guests, drill: { title: "It rains", scenario: "Heavy rain all day." } },
+      (e) => events.push(e),
+    );
+    expect(drilled.whatIf?.drill).toBe("It rains");
+    expect(drilled.input.budget).toBe(input.budget);
+    expect(events[0].text).toContain("Disaster drill: It rains");
+    const mmPrompt = fetchMock.mock.calls
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { role: string; messages: { content: string }[] })
+      .find((b) => b.role === "mastermind")!.messages[0].content;
+    expect(mmPrompt).toContain("WHAT WENT WRONG");
+    expect(mmPrompt).toContain("Heavy rain all day.");
+  });
+});
+
+describe("readiness score", () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("scores a clean verified plan high, out of four 25-point parts", async () => {
+    mockAgents([APPROVE]);
+    const result = await runTrio(input, () => {});
+    const r = readiness(result);
+    expect(r.parts.map((p) => p.key)).toEqual(["budget", "timing", "risks", "essentials"]);
+    expect(r.score).toBe(r.parts.reduce((s, p) => s + p.score, 0));
+    expect(r.score).toBeGreaterThanOrEqual(70);
+    expect(r.parts.find((p) => p.key === "risks")!.score).toBe(25);
+  });
+
+  it("drops budget health when the plan overspends and risks when open issues remain", async () => {
+    mockAgents([APPROVE]);
+    const result = await runTrio(input, () => {});
+    const clean = readiness(result);
+    const broken = structuredClone(result);
+    broken.plan.budget.lines[0].amount += 10000;
+    broken.remainingIssues = [{ id: "A1-1", section: "schedule", severity: "major", problem: "No rain plan", fix: "Add one", source: "ai" }];
+    const r = readiness(broken);
+    expect(r.parts.find((p) => p.key === "budget")!.score).toBeLessThan(clean.parts.find((p) => p.key === "budget")!.score);
+    expect(r.parts.find((p) => p.key === "risks")!.score).toBe(18);
+    expect(r.score).toBeLessThan(clean.score);
   });
 });

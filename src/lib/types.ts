@@ -118,7 +118,7 @@ export interface FinalResult {
   remainingIssues: Issue[]; // unresolved issues after the last round (never hidden)
   revisionLog: RevisionEntry[];
   /** Set when this plan came from a what-if re-run of an earlier plan. */
-  whatIf?: { budgetFrom: number; guestsFrom: number };
+  whatIf?: { budgetFrom: number; guestsFrom: number; drill?: string };
 }
 
 /** One live event from the agents, driving the activity feed. */
