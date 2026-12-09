@@ -22,6 +22,10 @@
   --color-on-inverse: var(--on-inverse);
   --color-ring: var(--ring);
 
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-on-brand: var(--on-brand);
+
   --color-mm: var(--mm);
   --color-mm-soft: var(--mm-soft);
   --color-wh: var(--wh);
@@ -61,7 +65,12 @@
   --ink-4: #a69f91;
   --inverse: #16140f;
   --on-inverse: #f7f5f0;
-  --ring: #2450b8;
+  --ring: #0b6e75;
+  /* Brand: Peacock teal */
+  --brand: #0b6e75;
+  --brand-strong: #08565c;
+  --brand-soft: #e2f1f1;
+  --on-brand: #ffffff;
 
   --mm: #2450b8;
   --mm-soft: #e8eefb;
@@ -95,7 +104,11 @@
   --ink-4: #5e5b54;
   --inverse: #eeece6;
   --on-inverse: #0d0d0b;
-  --ring: #7fa2f0;
+  --ring: #5cc4c0;
+  --brand: #5cc4c0;
+  --brand-strong: #7fd6d2;
+  --brand-soft: rgb(92 196 192 / 0.12);
+  --on-brand: #06201f;
 
   --mm: #86a7f2;
   --mm-soft: rgb(127 162 240 / 0.12);
@@ -345,9 +358,13 @@ html.theme-switching *::after {
   }
 
   .btn-primary {
-    background: var(--inverse);
-    color: var(--on-inverse);
-    box-shadow: var(--shadow-card);
+    background: var(--brand);
+    color: var(--on-brand);
+    box-shadow: var(--shadow-card), 0 8px 24px -12px color-mix(in srgb, var(--brand) 70%, transparent);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--brand-strong);
   }
 
   .btn-primary:hover:not(:disabled) {
@@ -501,7 +518,7 @@ html.theme-switching *::after {
   .tab[aria-selected="true"] {
     background: var(--surface);
     color: var(--ink);
-    box-shadow: var(--shadow-card), inset 0 0 0 1px var(--line);
+    box-shadow: var(--shadow-card), inset 0 0 0 1px var(--line), inset 0 -2px 0 var(--brand);
   }
 
   .skeleton {
@@ -555,7 +572,7 @@ html.theme-switching *::after {
     z-index: 50;
     pointer-events: none;
     will-change: transform;
-    --cursor-color: var(--ink-3);
+    --cursor-color: var(--brand);
     --cursor-ring: color-mix(in srgb, var(--cursor-color) 55%, transparent);
     --cursor-fill: transparent;
   }
@@ -721,4 +738,126 @@ html.theme-switching *::after {
   .print-plan tr {
     break-inside: avoid;
   }
+}
+
+/* ── Brand + War room (Peacock teal accent) ─────────────────────────── */
+::selection { background: color-mix(in srgb, var(--brand) 26%, transparent); }
+.text-brand-accent { color: var(--brand); }
+
+@layer components {
+  .war-room {
+    position: relative;
+    isolation: isolate;
+    background:
+      radial-gradient(130% 55% at 0% 0%, var(--brand-soft), transparent 62%),
+      radial-gradient(90% 40% at 100% 0%, color-mix(in srgb, var(--da) 7%, transparent), transparent 60%),
+      var(--surface);
+  }
+  .war-room::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: radial-gradient(color-mix(in srgb, var(--ink) 14%, transparent) 1px, transparent 1.2px);
+    background-size: 16px 16px;
+    mask-image: linear-gradient(to bottom, black, transparent 45%);
+    opacity: 0.55;
+  }
+  .war-room-scan {
+    position: sticky;
+    top: -1px;
+    z-index: 2;
+    height: 2px;
+    margin: -1rem -1rem 0.875rem;
+    border-radius: 2px;
+    background: linear-gradient(90deg, transparent, var(--mm), var(--wh), var(--da), transparent);
+    background-size: 220% 100%;
+    animation: wr-scan 1.8s linear infinite;
+    opacity: 0;
+    transition: opacity 300ms var(--ease-out);
+  }
+  @media (min-width: 640px) { .war-room-scan { margin: -1.25rem -1.25rem 1.125rem; } }
+  .war-room[data-running="true"] .war-room-scan { opacity: 1; }
+
+  .wr-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface) 70%, transparent);
+    box-shadow: inset 0 0 0 1px var(--line);
+    backdrop-filter: blur(6px);
+  }
+  .wr-stat-value {
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .wr-stat-value[data-bump] { animation: pop 260ms var(--ease-out); }
+  .wr-stat-label {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .wr-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--da);
+    background: var(--da-soft);
+  }
+
+  [data-cursor-tone="mm"] { --agent: var(--mm); }
+  [data-cursor-tone="wh"] { --agent: var(--wh); }
+  [data-cursor-tone="da"] { --agent: var(--da); }
+  .agent-working {
+    border-color: color-mix(in srgb, var(--agent) 55%, transparent) !important;
+    animation: wr-glow 1.8s var(--ease-in-out) infinite;
+  }
+  .agent-avatar { position: relative; }
+  .agent-working .agent-avatar::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 10px;
+    border: 1.5px solid var(--agent);
+    animation: wr-ripple 1.6s var(--ease-out) infinite;
+  }
+
+  .war-room [role="log"] > article {
+    position: relative;
+    transition: background-color 200ms var(--ease-out);
+    border-radius: 12px;
+  }
+  .war-room [role="log"] > article:last-of-type {
+    background: color-mix(in srgb, var(--brand) 5%, transparent);
+    box-shadow: inset 2px 0 0 var(--brand);
+  }
+}
+
+@keyframes wr-scan { from { background-position: 100% 0; } to { background-position: -120% 0; } }
+@keyframes wr-glow {
+  0%, 100% { box-shadow: var(--shadow-card), 0 0 0 0 color-mix(in srgb, var(--agent) 0%, transparent); }
+  50% { box-shadow: var(--shadow-pop), 0 0 0 4px color-mix(in srgb, var(--agent) 14%, transparent), 0 10px 30px -10px color-mix(in srgb, var(--agent) 60%, transparent); }
+}
+@keyframes wr-ripple {
+  from { opacity: 0.7; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.45); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .war-room-scan, .agent-working, .agent-working .agent-avatar::after, .wr-stat-value[data-bump] { animation: none !important; }
 }

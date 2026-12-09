@@ -313,6 +313,19 @@ instead of using groq api use google ai studio api. use this model in that: Gemi
 
 ---
 
+### Step 20 — Brand colour and a top-notch war room
+**Purpose:** add one main colour across the site and make the war room look outstanding.
+
+````text
+enhance the ui/ux and add a main color and use it in the website. use anthropic agent skill to make each part for the website and the planner look top notch. 
+
+make the war room look absolute mind blowing and top notch. think harder use skills related to it
+````
+
+**How it was applied:** with the deadline 15 minutes away, one focused pass following the Paper & Ink design system rules. New brand token "Peacock teal" (`--brand`, #0b6e75 light / #5cc4c0 dark, no purple), used for primary buttons, focus ring, selected tabs, text selection, the cursor ring and the hero accent line. War room: "Mission control" header with a LIVE badge, a sweeping Mastermind → Workhorse → Devil's Advocate scan line while agents run, live counters (issues caught, fixes made, steps done) that pop when they change, a teal-tinted dotted-grid backdrop, a pulsing glow and ripple on the agent currently working, and a highlight on the newest feed entry. All motion stops under prefers-reduced-motion.
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).

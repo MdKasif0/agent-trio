@@ -374,7 +374,7 @@ export default function Home() {
                 className="mx-auto mt-6 max-w-4xl animate-enter font-display text-[44px] leading-[1.02] tracking-[-0.015em] text-ink sm:text-[64px] lg:text-[76px]"
                 style={{ animationDelay: "60ms" }}
               >
-                Three AI agents plan your event — <em className="text-ink-3">and argue until it&apos;s right.</em>
+                Three AI agents plan your event — <em className="text-brand-accent">and argue until it&apos;s right.</em>
               </h1>
               <p className="mx-auto mt-5 max-w-xl animate-enter text-[17px] leading-relaxed text-ink-2" style={{ animationDelay: "120ms" }}>
                 A planner breaks it down, a builder drafts the schedule, budget and checklist, and a critic sends it back until
@@ -446,14 +446,20 @@ export default function Home() {
               {/* Left: the war room */}
               <section
                 aria-labelledby="feed-h"
-                className="card min-w-0 p-4 sm:p-5 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
+                data-running={running}
+                className="card war-room min-w-0 p-4 sm:p-5 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
               >
+                <div className="war-room-scan" aria-hidden="true" />
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <div>
-                    <p className="eyebrow">Live</p>
+                    <p className="eyebrow">Mission control</p>
                     <h2 id="feed-h" className="h2 mt-1 flex items-center gap-2">
                       War room
-                      {running && <span className="live-dot bg-da" aria-hidden="true" />}
+                      {running && (
+                        <span className="wr-live">
+                          <span className="live-dot bg-da" aria-hidden="true" /> LIVE
+                        </span>
+                      )}
                     </h2>
                   </div>
                   {running && (
@@ -461,6 +467,18 @@ export default function Home() {
                       Cancel <span className="kbd hidden sm:inline-flex">Esc</span>
                     </button>
                   )}
+                </div>
+                <div className="mb-4 grid grid-cols-3 gap-2" aria-label="War room stats">
+                  {[
+                    { label: "Issues caught", value: events.filter((e) => e.kind === "issue").length },
+                    { label: "Fixes made", value: events.filter((e) => e.kind === "fix").length },
+                    { label: "Steps done", value: events.filter((e) => e.kind === "step_done").length },
+                  ].map((s) => (
+                    <div key={s.label} className="wr-stat">
+                      <span key={s.value} data-bump className="wr-stat-value">{s.value}</span>
+                      <span className="wr-stat-label">{s.label}</span>
+                    </div>
+                  ))}
                 </div>
                 <div className="mb-5 overflow-x-auto rounded-xl border border-line bg-raised px-3 py-3.5">
                   <RoundTracker info={roundInfo} />

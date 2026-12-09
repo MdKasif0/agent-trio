@@ -302,14 +302,14 @@ function AgentStatusCards({
             key={agent.id}
             data-cursor-tone={agent.id === "mastermind" ? "mm" : agent.id === "workhorse" ? "wh" : "da"}
             className={`card animate-enter rounded-2xl border p-2.5 text-center transition-[transform,border-color,box-shadow] duration-200 sm:p-3 ${
-              isWorking ? `${agent.activeCardClass} -translate-y-px shadow-pop` : "border-line"
+              isWorking ? `${agent.activeCardClass} agent-working -translate-y-px` : "border-line"
             }`}
             style={{ animationDelay: `${index * 35}ms` }}
           >
             <div className="flex flex-col items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold ${agent.avatarClass}`}
+                className={`agent-avatar flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold ${agent.avatarClass}`}
               >
                 {agent.initials}
               </span>
