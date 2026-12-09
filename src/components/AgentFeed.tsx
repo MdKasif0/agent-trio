@@ -300,6 +300,7 @@ function AgentStatusCards({
         return (
           <article
             key={agent.id}
+            data-cursor-tone={agent.id === "mastermind" ? "mm" : agent.id === "workhorse" ? "wh" : "da"}
             className={`card animate-enter rounded-2xl border p-2.5 text-center transition-[transform,border-color,box-shadow] duration-200 sm:p-3 ${
               isWorking ? `${agent.activeCardClass} -translate-y-px shadow-pop` : "border-line"
             }`}

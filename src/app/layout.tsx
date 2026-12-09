@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
+import PremiumCursor from "@/components/PremiumCursor";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -70,6 +71,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="relative flex min-h-full flex-col bg-canvas text-ink">
         <div className="paper-grain" aria-hidden="true" />
         <div className="relative z-[1] flex min-h-full flex-1 flex-col">{children}</div>
+        <PremiumCursor />
       </body>
     </html>
   );

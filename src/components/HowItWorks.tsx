@@ -64,6 +64,7 @@ export default function HowItWorks() {
         {AGENTS.map((agent, index) => (
           <article
             key={agent.id}
+            data-cursor-tone={agent.id === "mastermind" ? "mm" : agent.id === "workhorse" ? "wh" : "da"}
             className="card card-interactive animate-enter p-5 sm:p-6"
             style={{ animationDelay: `${index * 35}ms` }}
           >
