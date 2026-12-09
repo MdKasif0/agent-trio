@@ -24,12 +24,32 @@ export function setRateLimitListener(fn: ((seconds: number) => void) | null) {
   onWait = fn;
 }
 
-async function post(role: AgentRole, messages: Msg[], temperature: number, maxTokens: number): Promise<string> {
+/** Same-origin in the browser; tests can point it elsewhere. */
+export const AGENT_URL = { value: "/api/agent" };
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
+    });
+  });
+
+async function post(
+  role: AgentRole,
+  messages: Msg[],
+  temperature: number,
+  maxTokens: number,
+  signal?: AbortSignal,
+): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const res = await fetch("/api/agent", {
+    const res = await fetch(AGENT_URL.value, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role, messages, temperature, maxTokens }),
+      signal,
     });
     const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string; retryAfter?: number };
     if (res.ok && typeof data.text === "string") return data.text;
@@ -37,7 +57,7 @@ async function post(role: AgentRole, messages: Msg[], temperature: number, maxTo
     if ((res.status === 429 || res.status >= 500) && attempt < 4) {
       const wait = data.retryAfter ? Math.min(data.retryAfter, 20) * 1000 : 2000 * (attempt + 1);
       onWait?.(Math.round(wait / 1000));
-      await new Promise((r) => setTimeout(r, wait));
+      await sleep(wait, signal);
       continue;
     }
     throw new Error(data.error || `Agent call failed (${res.status})`);
@@ -49,12 +69,12 @@ export async function chatJSON<T>(
   role: AgentRole,
   user: string,
   schema: z.ZodType<T>,
-  opts: { temperature?: number; maxTokens?: number } = {},
+  opts: { temperature?: number; maxTokens?: number; signal?: AbortSignal } = {},
 ): Promise<T> {
   const messages: Msg[] = [{ role: "user", content: user }];
   let lastError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await post(role, messages, opts.temperature ?? 0.4, opts.maxTokens ?? 4096);
+    const text = await post(role, messages, opts.temperature ?? 0.4, opts.maxTokens ?? 4096, opts.signal);
     try {
       const parsed = schema.safeParse(extractJson(text));
       if (parsed.success) return parsed.data;

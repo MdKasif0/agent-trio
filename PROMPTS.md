@@ -140,6 +140,40 @@ Step 2: build the agent layer. Log this prompt in PROMPTS.md.
 - `json_schema` strict mode was not used: the existing JSON mode + zod validation + retry-with-error loop already returns valid output reliably, and strict mode would require every optional field to be made required.
 - `scripts/smoke.ts` (`npm run smoke`) passed: Mastermind 2.1 s, Workhorse 0.5 s, Devil's Advocate 1.1 s.
 
+### Step 9 — Orchestration loop (Step 3 of the build spec)
+**Purpose:** make the Mastermind → Workhorse → Devil's Advocate loop explicit: dependency-ordered execution, per-issue and before → after fix events, a revision log, up to 3 rounds, a Verified flag, a code safety net, cancellation and loop tests; delegate README sections and the live feed UI.
+
+````text
+if its not done then do these things:
+
+Step 3: the orchestration loop — the heart of the judging criteria. Log this prompt in PROMPTS.md.
+
+src/lib/orchestrator.ts (runs in the browser, calls /api/agent):
+runTrio(input, onEvent: (AgentEvent) => void, signal?: AbortSignal): Promise<FinalPlan>
+  1. Mastermind → plan. Emit events for the summary, assumptions and each assigned step ("Mastermind assigned 'Split the budget' to Workhorse").
+  2. Workhorse executes steps in dependency order (independent steps may run 2 at a time, max). Emit thinking/output events per step.
+  3. REVIEW ROUND: run validators.ts (rule issues) first, then Devil's Advocate (llm issues). Emit each issue as an event with severity.
+  4. If any critical or warning issues exist: group them by targetStepId and send ONLY those steps back to Workhorse with the issues. Emit "fix" events showing before → after (e.g. "Catering ₹42,000 → ₹36,000, budget now ₹1,000 under"). Record every change in revisionLog.
+  5. Repeat for at most 3 rounds. verified = true only when no critical issues remain and all rule checks pass. If round 3 still has issues, keep them in FinalPlan.issues as "Remaining risks" (never hide them).
+  6. Final safety net in code: if the budget still exceeds the limit, scale the non-contingency lines proportionally and log it as a system fix.
+  Support cancellation via AbortSignal, and surface agent failures as clear events instead of crashing.
+
+Add unit tests for the loop with a mocked /api/agent (one test where the advocate forces a fix, one where everything passes in round 1). Run the tests and the smoke test, then commit.
+
+While you build this, delegate in parallel (background, same rules as before, log the prompts):
+- COPILOT TASK C: write README.md skeleton sections (Overview, Problem, How the Trio works with a mermaid diagram, Tech stack, Run locally, Environment variables, Prompts used → link to PROMPTS.md, Live demo: TODO, Screenshots: TODO). Edit README.md only.
+- ANTIGRAVITY TASK D: src/components/AgentFeed.tsx — a live "war room" feed of AgentEvent[] with three agent avatars/colours (Mastermind = indigo/strategist, Workhorse = amber/builder, Devil's Advocate = red/critic). New events animate in; issue events show a severity badge; fix events show before→after. Also src/components/RoundTracker.tsx — shows "Round 1/3 → 2/3 → Verified ✓" progress. Presentational only.
+Review their output before committing.
+````
+
+**How it was applied:**
+- `runTrio(input, onEvent, signal)` added in `src/lib/orchestrator.ts` (the existing `runAgentTrio` stays as the internal entry). New event kinds `issue`, `fix`, `round`; new types `RevisionEntry`, `RoundInfo`; `FinalResult` gained `verified`, `remainingIssues` and `revisionLog` (the spec's `FinalPlan` / `FinalPlan.issues`).
+- Sections run in waves from the Mastermind's `dependsOn` graph (`sectionWaves`, max 2 at once). Fixes send only the affected sections and only the targeted step ids. `diffSection` produces the before → after entries; `enforceBudget` is the safety net.
+- Mastermind, Devil's Advocate or a single fix failing now emits an error event and the loop continues (fallback plan / rule checks only / keep previous version). Abort stops at the next step and cancels in-flight fetches and back-off waits.
+- The spec's "warning" severity maps to `major`. Rounds after the first block only on critical issues or failed rule checks, so the reviewer cannot keep moving the goalposts.
+- `src/lib/orchestrator.test.ts`: 8 tests with a mocked `/api/agent` (approved in round 1, advocate forces a budget fix with before → after, AI review failure, cancellation, wave ordering, safety net). Suite: 39 / 39 pass. `npm run smoke` passes.
+- Copilot's README draft was written while the loop was mid-rewrite and said the safety net / revision log / Verified state did not exist; the lead AI corrected those lines.
+
 ---
 
 ## Part 2 — Claude Code → helper AIs
@@ -318,3 +352,57 @@ Finally run `npx vitest run` and `npx tsc --noEmit` (ignore any pre-existing err
 ### Notes from running the helpers
 - Antigravity's headless mode cannot approve shell commands, and an "approve everything" flag was refused by the lead AI's safety checks, so Antigravity briefs tell it to use only its file tools; the lead AI type-checks its output.
 - Every helper diff was reviewed (type-check, lint, build, and a live run in the browser) before it was committed.
+
+### H8 — Copilot Task C: README sections (Step 9)
+Command: `copilot -p "$(cat prompts/build/copilot-readme-sections.md)" -s --allow-all-tools --no-ask-user --deny-tool='shell(git push)' --deny-tool='shell(git commit)' --deny-tool='shell(git checkout)' > .agents/logs/copilot-2.log 2>&1`
+
+````text
+You are improving `README.md` for "Agent Trio — AI Event Planner" (PromptWars × Syntax Squad hackathon). Read README.md, PROMPTS.md, prompts/agents.md, src/lib/orchestrator.ts, src/lib/llm.ts, src/app/api/agent/route.ts, .env.example and package.json first.
+
+Only create/edit the files listed. Do not run git. Do not install new dependencies. Edit `README.md` ONLY.
+
+Keep everything that is already accurate and well written. Make sure the README has these sections, in this order, adding or renaming as needed (merge with existing content, do not duplicate):
+1. Title, one-line pitch, `**Live demo:** LIVE_URL_PLACEHOLDER` (keep this exact placeholder).
+2. Overview — 3-4 sentences.
+3. The problem.
+4. How the Trio works — keep/refresh the mermaid flowchart so it matches the code: Mastermind plans steps with dependencies → Workhorse runs steps in dependency order (max 2 at once) → Devil's Advocate runs rule checks then AI review → issues go back to Workhorse for only the affected sections, with before → after changes logged → up to 3 review rounds → code safety net scales the budget if it is still over → Final plan (Verified ✓ only when no critical issue remains and every rule check passes; otherwise remaining risks are shown, never hidden). Short paragraph per agent.
+5. What makes it different.
+6. Features.
+7. Tech stack (include vitest and tsx).
+8. Project structure.
+9. Run locally — npm install, copy .env.example to .env.local, `npm run dev`, `npm test`, `npm run smoke` (needs the dev server running).
+10. Environment variables — a table of every variable in .env.example with purpose and default.
+11. Prompts used — link to PROMPTS.md (every builder prompt and helper-AI brief, verbatim) and prompts/agents.md (the app's agent prompts); keep the short agent prompt table.
+12. How it was built — Claude Code (lead), Antigravity CLI (Gemini), GitHub Copilot CLI working in parallel with strict file ownership.
+13. Screenshots — `_TODO: add screenshots_` placeholder.
+14. Security, then credits line.
+Be accurate to the code; do not invent features.
+````
+
+### H9 — Antigravity Task D: AgentFeed + RoundTracker (Step 9)
+Command: `timeout 900 agy -p "$(cat prompts/build/antigravity-agent-feed.md)" --model gemini-4-hydrogen-xhigh --mode accept-edits --print-timeout 14m > .agents/logs/agy-2.log 2>&1`
+
+````text
+You are building two presentational UI components for "Agent Trio", an AI event planner (Next.js 16, React 19, TypeScript, Tailwind CSS v4). Read `src/lib/types.ts` first (especially AgentEvent, Issue, RevisionEntry, RoundInfo, ReviewResult, PlanStep) and look at `src/components/AgentTimeline.tsx` for the current feed style.
+
+Only create/edit the files listed. Do not run git. Do not install new dependencies. Import types only from src/lib/types.ts and do not modify it. Do NOT run any shell or terminal commands: use only your file read and file write tools.
+
+Create exactly these 2 files:
+
+1. `src/components/AgentFeed.tsx` — "use client". `export default function AgentFeed({ events, running }: { events: AgentEvent[]; running: boolean })`
+   A live "war room" feed. Above the feed: three agent cards side by side (stack on mobile) — Mastermind (violet-400, "Strategist", role "Breaks the job into steps"), Workhorse (amber-400, "Builder", role "Completes each step"), Devil's Advocate (rose-400, "Critic", role "Finds what will go wrong"). Each card: avatar circle with initials (MM / WH / DA), name, role, and a live status: "working" (pulsing dot) when it produced the most recent event while `running`, else "idle". A "System" agent (slate-400, initials SYS) can also appear in the feed.
+   Feed: newest at the bottom, auto-scrolls to bottom on new events (useRef + useEffect), max height ~560px with overflow-y-auto, aria-live="polite". New rows animate in (fade + slide up, CSS transition or Tailwind `animate-` with a small keyframe in a `<style>` tag inside the component; respect `prefers-reduced-motion`). Each row: avatar, agent name, HH:MM:SS time from `ts`, text. Render by `kind`:
+   - "steps": data PlanStep[] → compact numbered list: id, title, section tag, and "after S1, S2" when dependsOn is non-empty.
+   - "issue": data Issue → severity badge (critical = red-500, major = orange-400, minor = slate-400), source tag ("Rule check" for "rule", "AI review" for "ai"), section tag, optional stepId tag, the problem, and the fix in muted text.
+   - "fix": data RevisionEntry → label, then `before` struck through in rose → arrow → `after` in emerald, plus optional note. If `by` is "system" show a small "Safety net" tag.
+   - "round": data RoundInfo → a thin divider row "Review round X of Y" (or "Verified ✓" in emerald when phase is "verified", or "Finished with open risks" in amber when phase is "done_with_risks").
+   - "review": data ReviewResult → verdict badge (approve = emerald, revise = rose) + issue count.
+   - "error": red text row. "final": emerald banner "Plan ready".
+   - anything else: plain text.
+   While `running`, show a pulsing "agents are working…" line at the bottom.
+
+2. `src/components/RoundTracker.tsx` — no state needed. `export default function RoundTracker({ info }: { info: RoundInfo | null })`
+   A horizontal stepper: "Draft" → "Round 1/3" → "Round 2/3" → "Round 3/3" → "Verified ✓" (use `info.maxRounds` for the number of round steps). Completed steps are filled (violet), the current step pulses, future steps are outlined. When phase is "fixing", the current round label shows "fixing…"; "verified" lights the last step emerald; "done_with_risks" lights it amber with the label "Done · open risks". When `info` is null, show all steps as future. Accessible: an ordered list with aria-current="step" on the current one.
+
+Style: dark theme, cards `rounded-2xl border border-white/10 bg-white/5 p-5`, text `text-slate-100`, muted `text-slate-400`. Mobile first.
+````

@@ -14,12 +14,15 @@ import type {
   Issue,
   PlanStep,
   ReviewResult,
+  RevisionEntry,
+  RoundInfo,
   ScheduleItem,
   Section,
 } from "./types";
 import { daysUntil, runRuleChecks, toMinutes } from "./validators";
 
-const MAX_REVISIONS = 2;
+/** Review rounds: draft -> review 1 -> fix -> review 2 -> fix -> review 3. */
+export const MAX_ROUNDS = 3;
 
 // ---------- schemas (lenient: coerce numbers, default optional bits) ----------
 const SectionZ = z.enum(["schedule", "budget", "checklist"]);
@@ -124,6 +127,7 @@ async function workhorseSection(
   brief: string,
   input: EventInput,
   context: string,
+  signal?: AbortSignal,
 ): Promise<{ plan: Partial<EventPlan>; note: string; fixNotes: string[] }> {
   const user = `EVENT BRIEF
 ${brief}
@@ -133,11 +137,16 @@ ${steps.map((s) => `${s.id}. ${s.title}: ${s.instructions}`).join("\n")}
 ${context ? `\nALREADY DECIDED BY THE TEAM (stay consistent with it)\n${context}\n` : ""}
 Return JSON exactly in this shape:
 ${FORMAT[section]}`;
-  return applySection(section, await callSection(section, "workhorse", user), input);
+  return applySection(section, await callSection(section, "workhorse", user, signal), input);
 }
 
-async function callSection(section: Section, role: "workhorse" | "workhorse_fix", user: string): Promise<unknown> {
-  const opts = { temperature: 0.5, maxTokens: 3000 };
+async function callSection(
+  section: Section,
+  role: "workhorse" | "workhorse_fix",
+  user: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const opts = { maxTokens: 3000, signal };
   if (section === "schedule") return chatJSON(role, user, ScheduleZ, opts);
   if (section === "budget") return chatJSON(role, user, BudgetZ, opts);
   return chatJSON(role, user, ChecklistZ, opts);
@@ -164,169 +173,329 @@ function issueKey(i: Pick<Issue, "section" | "problem">) {
   return `${i.section}:${i.problem.slice(0, 40).toLowerCase()}`;
 }
 
+const SECTIONS: Section[] = ["budget", "schedule", "checklist"];
+const fmtMoney = (n: number, c: string) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(n);
+
+/**
+ * Order sections by the Mastermind's step dependencies, in waves of at most 2.
+ * A section depends on another if any of its steps depends on a step in that section.
+ */
+export function sectionWaves(steps: PlanStep[]): Section[][] {
+  const sectionOf = new Map(steps.map((s) => [s.id, s.section]));
+  const deps = new Map<Section, Set<Section>>(SECTIONS.map((s) => [s, new Set<Section>()]));
+  for (const st of steps) {
+    for (const d of st.dependsOn ?? []) {
+      const other = sectionOf.get(d);
+      if (other && other !== st.section) deps.get(st.section)!.add(other);
+    }
+  }
+  const waves: Section[][] = [];
+  const done = new Set<Section>();
+  while (done.size < SECTIONS.length) {
+    let ready = SECTIONS.filter((s) => !done.has(s) && [...deps.get(s)!].every((d) => done.has(d)));
+    // Cycle or bad ids: fall back to the default order (budget, schedule, checklist).
+    if (ready.length === 0) ready = SECTIONS.filter((s) => !done.has(s));
+    const wave = ready.slice(0, 2); // never more than 2 Workhorse calls at once
+    wave.forEach((s) => done.add(s));
+    waves.push(wave);
+  }
+  return waves;
+}
+
+/** Human-readable before -> after changes between two versions of a section. */
+export function diffSection(before: EventPlan, after: EventPlan, section: Section, input: EventInput, round: number): RevisionEntry[] {
+  const out: RevisionEntry[] = [];
+  const c = input.currency;
+  if (section === "budget") {
+    const prev = new Map(before.budget.lines.map((l) => [l.category.toLowerCase(), l]));
+    const next = new Map(after.budget.lines.map((l) => [l.category.toLowerCase(), l]));
+    const planned = after.budget.lines.reduce((n, l) => n + l.amount, 0) + after.budget.reserve;
+    const diff = input.budget - planned;
+    const note = diff >= 0 ? `budget now ${fmtMoney(diff, c)} under` : `still ${fmtMoney(-diff, c)} over`;
+    for (const [k, l] of next) {
+      const p = prev.get(k);
+      if (!p) out.push({ round, by: "workhorse", section, label: l.category, before: "—", after: fmtMoney(l.amount, c), note: "new line" });
+      else if (p.amount !== l.amount) out.push({ round, by: "workhorse", section, label: l.category, before: fmtMoney(p.amount, c), after: fmtMoney(l.amount, c), note });
+    }
+    for (const [k, p] of prev) if (!next.has(k)) out.push({ round, by: "workhorse", section, label: p.category, before: fmtMoney(p.amount, c), after: "removed", note });
+    if (before.budget.reserve !== after.budget.reserve) {
+      out.push({ round, by: "workhorse", section, label: "Reserve", before: fmtMoney(before.budget.reserve, c), after: fmtMoney(after.budget.reserve, c), note });
+    }
+  } else if (section === "schedule") {
+    const prev = new Map(before.schedule.map((s) => [s.title.toLowerCase(), s]));
+    const next = new Map(after.schedule.map((s) => [s.title.toLowerCase(), s]));
+    for (const [k, it] of next) {
+      const p = prev.get(k);
+      if (!p) out.push({ round, by: "workhorse", section, label: it.title, before: "—", after: `${it.start}–${it.end}`, note: "new slot" });
+      else if (p.start !== it.start || p.end !== it.end) out.push({ round, by: "workhorse", section, label: it.title, before: `${p.start}–${p.end}`, after: `${it.start}–${it.end}` });
+    }
+    for (const [k, p] of prev) if (!next.has(k)) out.push({ round, by: "workhorse", section, label: p.title, before: `${p.start}–${p.end}`, after: "removed" });
+  } else {
+    const prev = new Set(before.checklist.map((t) => t.task.toLowerCase()));
+    const added = after.checklist.filter((t) => !prev.has(t.task.toLowerCase()));
+    for (const t of added.slice(0, 5)) out.push({ round, by: "workhorse", section, label: t.task, before: "—", after: t.dueDaysBefore === 0 ? "event day" : `T-${t.dueDaysBefore}`, note: "new task" });
+    if (before.checklist.length !== after.checklist.length || added.length > 5) {
+      out.push({ round, by: "workhorse", section, label: "Checklist", before: `${before.checklist.length} tasks`, after: `${after.checklist.length} tasks` });
+    }
+  }
+  return out;
+}
+
+/** Code-level safety net: if the budget is still over, scale every non-reserve line down proportionally. */
+export function enforceBudget(plan: EventPlan, input: EventInput, round: number): RevisionEntry[] {
+  const lines = plan.budget.lines;
+  let reserve = plan.budget.reserve;
+  const allocated = lines.reduce((n, l) => n + l.amount, 0);
+  if (allocated + reserve <= input.budget || allocated <= 0) return [];
+  const c = input.currency;
+  const before = allocated + reserve;
+  if (reserve > input.budget * 0.1) reserve = Math.round(input.budget * 0.05);
+  const factor = (input.budget - reserve) / allocated;
+  plan.budget.lines = lines.map((l) => {
+    const amount = Math.floor(l.amount * factor);
+    return { ...l, amount, percent: +((amount / input.budget) * 100).toFixed(1) };
+  });
+  plan.budget.reserve = reserve;
+  const after = plan.budget.lines.reduce((n, l) => n + l.amount, 0) + reserve;
+  return [
+    {
+      round,
+      by: "system",
+      section: "budget",
+      label: "Total planned",
+      before: fmtMoney(before, c),
+      after: fmtMoney(after, c),
+      note: `scaled all lines by ${(factor * 100).toFixed(1)}% to fit the ${fmtMoney(input.budget, c)} limit`,
+    },
+  ];
+}
+
+function abortError(signal?: AbortSignal) {
+  return signal?.reason instanceof Error ? signal.reason : new DOMException("Planning was cancelled", "AbortError");
+}
+
 // ---------- orchestrator ----------
-export async function runAgentTrio(input: EventInput, emit: Emit): Promise<FinalResult> {
+/** Run the full Agent Trio. `onEvent` receives every live event; pass an AbortSignal to cancel. */
+export async function runTrio(input: EventInput, onEvent: (e: AgentEvent) => void, signal?: AbortSignal): Promise<FinalResult> {
+  let n = 0;
+  const emit: Emit = (agent, kind, text, data) => onEvent({ id: `e${++n}`, ts: Date.now(), agent, kind, text, data });
+  return runAgentTrio(input, emit, signal);
+}
+
+export async function runAgentTrio(input: EventInput, emit: Emit, signal?: AbortSignal): Promise<FinalResult> {
   setRateLimitListener((sec) => emit("system", "message", `AI provider rate limit hit — waiting ${sec}s and retrying…`));
   try {
-    return await runInner(input, emit);
+    return await runInner(input, emit, signal);
+  } catch (e) {
+    if ((e as Error).name === "AbortError" || signal?.aborted) {
+      emit("system", "error", "Planning cancelled.");
+      throw abortError(signal);
+    }
+    emit("system", "error", `The team could not finish: ${(e as Error).message}`);
+    throw e;
   } finally {
     setRateLimitListener(null);
   }
 }
 
-async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
+async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Promise<FinalResult> {
+  const check = () => {
+    if (signal?.aborted) throw abortError(signal);
+  };
   const left = daysUntil(input.date);
   const brief = describeEvent(input, left);
 
-  // 1. MASTERMIND
+  // 1. MASTERMIND — plan the steps (fallback plan if it fails, so the team can still work)
   emit("mastermind", "thinking", "Reading the brief and breaking the job into steps…");
-  const mm = await chatJSON("mastermind", `EVENT BRIEF\n${brief}`, MastermindZ, { temperature: 0.3, maxTokens: 1800 });
-  const steps: PlanStep[] = mm.steps.map((s, i) => ({
-    id: s.id || `S${i + 1}`,
-    section: s.section,
-    title: s.title,
-    instructions: s.instructions,
-    dependsOn: s.dependsOn,
-    assignee: "workhorse",
-    status: "pending",
-  }));
-  for (const sec of ["schedule", "budget", "checklist"] as Section[]) {
+  let steps: PlanStep[];
+  try {
+    const mm = await chatJSON("mastermind", `EVENT BRIEF\n${brief}`, MastermindZ, { maxTokens: 1800, signal });
+    steps = mm.steps.map((s, i) => ({
+      id: s.id || `S${i + 1}`,
+      section: s.section,
+      title: s.title,
+      instructions: s.instructions,
+      dependsOn: s.dependsOn,
+      assignee: "workhorse",
+      status: "pending",
+    }));
+    emit("mastermind", "message", mm.analysis || "Plan of attack ready.");
+    if (mm.assumptions.length) emit("mastermind", "message", `Assumptions: ${mm.assumptions.join(" · ")}`, { assumptions: mm.assumptions });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    emit("mastermind", "error", `Mastermind failed (${(e as Error).message}). Using a standard 3-step plan instead.`);
+    steps = [];
+  }
+  for (const sec of SECTIONS) {
     if (!steps.some((s) => s.section === sec)) {
-      steps.push({ id: `S${steps.length + 1}`, section: sec, title: `Draft the ${sec}`, instructions: `Produce a complete ${sec} for this event.`, assignee: "workhorse", status: "pending" });
+      steps.push({ id: `S${steps.length + 1}`, section: sec, title: `Draft the ${sec}`, instructions: `Produce a complete ${sec} for this event.`, assignee: "workhorse", status: "pending", dependsOn: sec === "checklist" ? steps.filter((s) => s.section !== "checklist").map((s) => s.id) : [] });
     }
   }
-  emit("mastermind", "message", mm.analysis || "Plan of attack ready.", { assumptions: mm.assumptions });
   emit("mastermind", "steps", `Assigned ${steps.length} steps to the Workhorse.`, steps);
+  for (const st of steps) emit("mastermind", "message", `Mastermind assigned '${st.title}' to Workhorse`, { stepId: st.id });
 
-  // 2. WORKHORSE — budget + schedule in parallel, then checklist using both
+  // 2. WORKHORSE — sections in dependency order, at most 2 at a time
   const bySection = (s: Section) => steps.filter((x) => x.section === s);
-  const start = (sec: Section) =>
-    bySection(sec).forEach((s) => {
-      s.status = "working";
-      emit("workhorse", "step_start", `Working on ${s.id}: ${s.title}`, { ...s });
-    });
-  const done = (sec: Section, note: string) => {
-    bySection(sec).forEach((s) => {
-      s.status = "done";
-      emit("workhorse", "step_done", `Done ${s.id}: ${s.title}`, { ...s });
-    });
-    if (note) emit("workhorse", "message", note);
-  };
-
-  start("budget");
-  start("schedule");
-  const [b, s] = await Promise.all([
-    workhorseSection("budget", bySection("budget"), brief, input, ""),
-    workhorseSection("schedule", bySection("schedule"), brief, input, ""),
-  ]);
-  done("budget", b.note);
-  done("schedule", s.note);
-
   const plan: EventPlan = {
-    schedule: s.plan.schedule ?? [],
-    budget: b.plan.budget ?? { total: input.budget, currency: input.currency, lines: [], reserve: 0 },
+    schedule: [],
+    budget: { total: input.budget, currency: input.currency, lines: [], reserve: 0 },
     checklist: [],
   };
-  start("checklist");
-  const c = await workhorseSection(
-    "checklist",
-    bySection("checklist"),
-    brief,
-    input,
-    `Budget: ${sectionJson(plan, "budget")}\nSchedule: ${sectionJson(plan, "schedule")}`,
-  );
-  plan.checklist = c.plan.checklist ?? [];
-  done("checklist", c.note);
+  const drafted = new Set<Section>();
+  for (const wave of sectionWaves(steps)) {
+    check();
+    for (const sec of wave) {
+      for (const st of bySection(sec)) {
+        st.status = "working";
+        emit("workhorse", "step_start", `Working on ${st.id}: ${st.title}`, { ...st });
+      }
+    }
+    const context = [...drafted].map((d) => `${d}: ${sectionJson(plan, d)}`).join("\n");
+    const results = await Promise.all(wave.map((sec) => workhorseSection(sec, bySection(sec), brief, input, context, signal)));
+    results.forEach((res, k) => {
+      const sec = wave[k];
+      Object.assign(plan, res.plan);
+      drafted.add(sec);
+      for (const st of bySection(sec)) {
+        st.status = "done";
+        emit("workhorse", "step_done", `Done ${st.id}: ${st.title}`, { ...st });
+      }
+      if (res.note) emit("workhorse", "message", res.note);
+    });
+  }
 
-  // 3. DEVIL'S ADVOCATE loop
+  // 3-5. REVIEW LOOP — rule checks, then Devil's Advocate, then targeted fixes
   const reviews: ReviewResult[] = [];
+  const revisionLog: RevisionEntry[] = [];
   let risks: string[] = [];
-  for (let round = 1; round <= MAX_REVISIONS + 1; round++) {
-    emit("devils_advocate", "thinking", round === 1 ? "Auditing the draft: running rule checks, then a practical review…" : `Re-checking revision ${round - 1}…`);
+  const round = (info: RoundInfo, text: string) => emit("system", "round", text, info);
+
+  for (let r = 1; r <= MAX_ROUNDS; r++) {
+    check();
+    round({ round: r, maxRounds: MAX_ROUNDS, phase: "reviewing" }, `Review round ${r} of ${MAX_ROUNDS}`);
+    emit("devils_advocate", "thinking", r === 1 ? "Auditing the draft: rule checks first, then a practical review…" : `Re-checking after revision ${r - 1}…`);
+
     const ruleIssues = runRuleChecks(input, plan);
-    if (ruleIssues.length) {
-      emit("devils_advocate", "message", `Rule checks flagged ${ruleIssues.length} problem(s): ${ruleIssues.slice(0, 2).map((i) => i.problem).join(" ")}`);
-    } else {
-      emit("devils_advocate", "message", "Rule checks passed: budget adds up, no time clashes, deadlines are possible.");
+    emit(
+      "devils_advocate",
+      "message",
+      ruleIssues.length ? `Rule checks flagged ${ruleIssues.length} problem(s).` : "Rule checks passed: budget adds up, no time clashes, deadlines are possible.",
+    );
+    for (const i of ruleIssues) emit("devils_advocate", "issue", i.problem, i);
+
+    let aiIssues: Issue[] = [];
+    let summary = "";
+    try {
+      const ai = await chatJSON(
+        "devils_advocate",
+        `EVENT BRIEF\n${brief}\n\nPLAN STEPS\n${steps.map((st) => `${st.id} [${st.section}] ${st.title}`).join("\n")}\n\nCURRENT PLAN\nSchedule: ${sectionJson(plan, "schedule")}\nBudget (total ${input.budget}): ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nRULE-CHECK PROBLEMS ALREADY FOUND (do not repeat)\n${ruleIssues.map((i) => `- [${i.severity}] ${i.problem}`).join("\n") || "none"}\n\nThis is review round ${r} of ${MAX_ROUNDS}.`,
+        ReviewZ,
+        { maxTokens: 2000, signal },
+      );
+      risks = ai.risks;
+      summary = ai.summary;
+      const known = new Set(steps.map((s) => s.id));
+      aiIssues = ai.issues.map((i, k) => ({
+        ...i,
+        // trust the step's section over the model's if they disagree
+        section: (i.stepId && known.has(i.stepId) ? steps.find((s) => s.id === i.stepId)!.section : i.section) as Section,
+        id: `A${r}-${k + 1}`,
+        source: "ai",
+      }));
+      for (const i of aiIssues) emit("devils_advocate", "issue", i.problem, i);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      summary = "AI review unavailable this round; relying on rule checks.";
+      emit("devils_advocate", "error", `AI review failed (${(e as Error).message}). Continuing with rule checks only.`);
     }
 
-    const ai = await chatJSON(
-      "devils_advocate",
-      `EVENT BRIEF\n${brief}\n\nPLAN STEPS\n${steps.map((st) => `${st.id} [${st.section}] ${st.title}`).join("\n")}\n\nCURRENT PLAN\nSchedule: ${sectionJson(plan, "schedule")}\nBudget (total ${input.budget}): ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nRULE-CHECK PROBLEMS ALREADY FOUND (do not repeat)\n${ruleIssues.map((i) => `- [${i.severity}] ${i.problem}`).join("\n") || "none"}\n\nThis is review round ${round}. ${round > 1 ? "The Workhorse has applied your earlier fixes; only raise issues that still matter." : ""}`,
-      ReviewZ,
-      { temperature: 0.2, maxTokens: 2000 },
-    );
-    risks = ai.risks;
-    const aiIssues: Issue[] = ai.issues.map((i, k) => ({ ...i, id: `A${round}-${k + 1}`, source: "ai" }));
     const issues = [...ruleIssues, ...aiIssues];
-    // Round 1: any critical/major issue blocks. Later rounds: only critical issues and failed
-    // rule checks block, so the reviewer can't keep moving the goalposts with fresh nitpicks.
-    const blocking = issues.filter(
-      (i) => i.severity === "critical" || (i.severity === "major" && (round === 1 || i.source === "rule")),
-    );
-    const verdict: ReviewResult["verdict"] = blocking.length > 0 ? "revise" : "approve";
-
-    // mark earlier issues resolved if they no longer appear
+    // Round 1: critical + major block. Later rounds: only critical issues and failed rule checks
+    // block, so the reviewer can't keep moving the goalposts with fresh nitpicks.
+    const blocking = issues.filter((i) => i.severity === "critical" || (i.severity === "major" && (r === 1 || i.source === "rule")));
+    const verdict: ReviewResult["verdict"] = blocking.length ? "revise" : "approve";
     const now = new Set(issues.map(issueKey));
     for (const prev of reviews) for (const i of prev.issues) if (!now.has(issueKey(i))) i.resolved = true;
-
-    const review: ReviewResult = { round, verdict, summary: ai.summary, issues };
+    const review: ReviewResult = { round: r, verdict, summary, issues };
     reviews.push(review);
     emit(
       "devils_advocate",
       "review",
-      verdict === "approve"
-        ? `Approved. ${ai.summary}`
-        : `Sending ${blocking.length} problem(s) back to the Workhorse. ${ai.summary}`,
+      verdict === "approve" ? `Approved. ${summary}` : `Sending ${blocking.length} problem(s) back to the Workhorse. ${summary}`,
       review,
     );
+    if (verdict === "approve" || r === MAX_ROUNDS) break;
 
-    if (verdict === "approve" || round > MAX_REVISIONS) break;
-
-    // 4. WORKHORSE fixes only the flagged sections (in parallel)
-    const fixSections = [...new Set(blocking.map((i) => i.section))];
-    emit("workhorse", "revision", `Fixing ${fixSections.join(", ")} based on ${blocking.length} issue(s)…`, blocking);
-    // Sequential, not parallel: keeps us under the provider's tokens-per-minute limit.
-    const fixes: { sec: Section; res: { plan: Partial<EventPlan>; note: string; fixNotes: string[] } }[] = [];
+    // 4. Send ONLY the affected sections back, grouped by the steps the issues target.
+    round({ round: r, maxRounds: MAX_ROUNDS, phase: "fixing" }, `Round ${r}: fixing ${blocking.length} issue(s)`);
+    const fixSections = SECTIONS.filter((sec) => blocking.some((i) => i.section === sec));
+    emit("workhorse", "revision", `Fixing ${fixSections.join(", ")} (${blocking.length} issue(s))…`, blocking);
     for (const sec of fixSections) {
-      fixes.push(
-        await (async () => {
-        const list = issues.filter((i) => i.section === sec);
-        const user = `EVENT BRIEF\n${brief}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${(["schedule", "budget", "checklist"] as Section[])
-          .filter((x) => x !== sec)
-          .map((x) => `${x}: ${sectionJson(plan, x)}`)
-          .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${list.map((i) => `- ${i.id} [${i.severity}] ${i.problem} FIX: ${i.fix}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
-        return { sec, res: applySection(sec, await callSection(sec, "workhorse_fix", user), input) };
-        })(),
-      );
-    }
-    for (const { sec, res } of fixes) {
-      Object.assign(plan, res.plan);
-      steps.filter((s) => s.section === sec).forEach((s) => (s.status = "revised"));
-      emit(
-        "workhorse",
-        "message",
-        `Revised ${sec}. ${res.fixNotes.length ? res.fixNotes.slice(0, 4).join(" · ") : res.note}`,
-      );
+      check();
+      const list = issues.filter((i) => i.section === sec && i.severity !== "minor");
+      const targeted = [...new Set(list.map((i) => i.stepId).filter(Boolean))] as string[];
+      const stepLines = bySection(sec)
+        .filter((st) => targeted.length === 0 || targeted.includes(st.id))
+        .map((st) => `${st.id}. ${st.title}: ${st.instructions}`)
+        .join("\n");
+      const user = `EVENT BRIEF\n${brief}\n\nSTEPS BEING REVISED\n${stepLines}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${SECTIONS.filter((x) => x !== sec)
+        .map((x) => `${x}: ${sectionJson(plan, x)}`)
+        .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${list.map((i) => `- ${i.id} [${i.severity}] ${i.problem} FIX: ${i.fix}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
+      try {
+        const res = applySection(sec, await callSection(sec, "workhorse_fix", user, signal), input);
+        const before: EventPlan = structuredClone(plan);
+        Object.assign(plan, res.plan);
+        bySection(sec).forEach((st) => (st.status = "revised"));
+        const changes = diffSection(before, plan, sec, input, r);
+        revisionLog.push(...changes);
+        for (const ch of changes.slice(0, 6)) {
+          emit("workhorse", "fix", `${ch.label}: ${ch.before} → ${ch.after}${ch.note ? `, ${ch.note}` : ""}`, ch);
+        }
+        if (res.fixNotes.length) emit("workhorse", "message", res.fixNotes.slice(0, 4).join(" · "));
+        else if (!changes.length) emit("workhorse", "message", `Revised ${sec}. ${res.note}`);
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        emit("workhorse", "error", `Could not revise ${sec} (${(e as Error).message}); keeping the previous version.`);
+      }
     }
   }
 
-  const last = reviews[reviews.length - 1];
+  // 6. Code safety net, then final verification on the final plan.
+  const lastRound = reviews.length;
+  const net = enforceBudget(plan, input, lastRound);
+  for (const ch of net) {
+    revisionLog.push(ch);
+    emit("system", "fix", `Safety net — ${ch.label}: ${ch.before} → ${ch.after}, ${ch.note}`, ch);
+  }
+  const finalRules = runRuleChecks(input, plan);
+  const lastAi = reviews[reviews.length - 1].issues.filter((i) => i.source === "ai");
+  const remainingIssues = [...finalRules, ...lastAi];
+  const verified =
+    !remainingIssues.some((i) => i.severity === "critical") && !finalRules.some((i) => i.severity !== "minor");
+
+  round(
+    { round: lastRound, maxRounds: MAX_ROUNDS, phase: verified ? "verified" : "done_with_risks" },
+    verified ? "Verified ✓" : "Finished with open risks",
+  );
   const result: FinalResult = {
     input,
     plan,
     steps,
     reviews,
     risks,
-    status: last.verdict === "approve" ? "approved" : "approved_with_warnings",
-    rounds: reviews.length,
+    status: verified ? "approved" : "approved_with_warnings",
+    rounds: lastRound,
+    verified,
+    remainingIssues,
+    revisionLog,
   };
   emit(
     "system",
     "final",
-    result.status === "approved"
-      ? `Plan checked and approved after ${reviews.length} review round(s).`
-      : `Plan ready after ${reviews.length} review rounds — some warnings remain, see the Devil's Advocate panel.`,
+    verified
+      ? `Plan verified after ${lastRound} review round(s): no critical issues and every rule check passes.`
+      : `Plan ready after ${lastRound} review round(s), with ${remainingIssues.length} remaining risk(s) shown below.`,
     result,
   );
   return result;

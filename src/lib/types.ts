@@ -86,6 +86,24 @@ export interface ReviewResult {
   issues: Issue[];
 }
 
+/** One concrete change made while fixing, shown as before -> after. */
+export interface RevisionEntry {
+  round: number; // review round that triggered it
+  by: "workhorse" | "system"; // system = code safety net
+  section: Section;
+  label: string; // "Catering", "Registration", "Checklist"
+  before: string; // "₹42,000"
+  after: string; // "₹36,000"
+  note?: string; // "budget now ₹1,000 under"
+}
+
+/** Progress of the review loop, for the round tracker. */
+export interface RoundInfo {
+  round: number; // 1-based current review round
+  maxRounds: number;
+  phase: "reviewing" | "fixing" | "verified" | "done_with_risks";
+}
+
 export interface FinalResult {
   input: EventInput;
   plan: EventPlan;
@@ -94,9 +112,12 @@ export interface FinalResult {
   risks: string[]; // remaining practical risks to watch
   status: "approved" | "approved_with_warnings";
   rounds: number; // how many review rounds ran
+  verified: boolean; // true only when no critical issue remains AND every rule check passes
+  remainingIssues: Issue[]; // unresolved issues after the last round (never hidden)
+  revisionLog: RevisionEntry[];
 }
 
-/** One line in the live NDJSON stream from POST /api/plan. */
+/** One live event from the agents, driving the activity feed. */
 export interface AgentEvent {
   id: string;
   ts: number; // epoch ms
@@ -108,7 +129,10 @@ export interface AgentEvent {
     | "step_start" // data: PlanStep
     | "step_done" // data: PlanStep
     | "review" // data: ReviewResult
-    | "revision" // workhorse fixing (data: Issue[])
+    | "revision" // workhorse starts fixing (data: Issue[])
+    | "issue" // one problem found (data: Issue)
+    | "fix" // one before -> after change (data: RevisionEntry)
+    | "round" // review loop progress (data: RoundInfo)
     | "final" // data: FinalResult
     | "error";
   text: string;

@@ -30,6 +30,9 @@ const result: FinalResult = {
   risks: [],
   status: "approved",
   rounds: 1,
+  verified: true,
+  remainingIssues: [],
+  revisionLog: [],
 };
 
 describe("planToICS", () => {
