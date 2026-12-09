@@ -1,4 +1,4 @@
-import { completeJSON, MODEL, WORKER_MODEL, type ChatMessage } from "@/lib/llm";
+import { completeJSON, MODELS, type ChatMessage } from "@/lib/llm";
 import { DEVILS_ADVOCATE_SYSTEM, MASTERMIND_SYSTEM, WORKHORSE_FIX_SYSTEM, WORKHORSE_SYSTEM } from "@/lib/prompts";
 
 // Only these four agent personas can be called: this route is not an open LLM proxy.
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const model = body.role === "workhorse" || body.role === "workhorse_fix" ? WORKER_MODEL : MODEL;
+    const model = MODELS[body.role as AgentRole];
     const text = await completeJSON([{ role: "system", content: system }, ...messages], {
       model,
       temperature: typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.4,

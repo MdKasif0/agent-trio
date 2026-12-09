@@ -1,10 +1,15 @@
 import "server-only";
 import Groq from "groq-sdk";
 
-/** Planner + auditor: the stronger model. */
-export const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
-/** Workhorse: a faster model. Groq rate limits are per model, so this also spreads the load. */
-export const WORKER_MODEL = process.env.GROQ_WORKER_MODEL || "openai/gpt-oss-20b";
+// Each agent gets its own model. Groq rate limits are per model, so a full run
+// (8-12 calls) is spread across three token budgets instead of hammering one.
+export const MODELS = {
+  mastermind: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+  workhorse: process.env.GROQ_WORKER_MODEL || "openai/gpt-oss-20b",
+  workhorse_fix: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+  devils_advocate: process.env.GROQ_REVIEW_MODEL || "qwen/qwen3.8-27b",
+} as const;
+export const MODEL = MODELS.mastermind;
 
 let client: Groq | null = null;
 function groq(): Groq {
@@ -33,6 +38,8 @@ export async function completeJSON(
     response_format: { type: "json_object" },
     // gpt-oss models think before answering; "low" keeps each call to a few seconds.
     ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" as const } : {}),
+    // Qwen reasons too; keep its thinking out of the JSON answer.
+    ...(model.startsWith("qwen/") ? { reasoning_format: "hidden" as const } : {}),
   });
   return res.choices[0]?.message?.content ?? "";
 }

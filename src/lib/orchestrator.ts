@@ -134,7 +134,7 @@ ${FORMAT[section]}`;
 }
 
 async function callSection(section: Section, role: "workhorse" | "workhorse_fix", user: string): Promise<unknown> {
-  const opts = { temperature: 0.5, maxTokens: 6000 };
+  const opts = { temperature: 0.5, maxTokens: 3000 };
   if (section === "schedule") return chatJSON(role, user, ScheduleZ, opts);
   if (section === "budget") return chatJSON(role, user, BudgetZ, opts);
   return chatJSON(role, user, ChecklistZ, opts);
@@ -173,7 +173,7 @@ async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
 
   // 1. MASTERMIND
   emit("mastermind", "thinking", "Reading the brief and breaking the job into steps…");
-  const mm = await chatJSON("mastermind", `EVENT BRIEF\n${brief}`, MastermindZ, { temperature: 0.3 });
+  const mm = await chatJSON("mastermind", `EVENT BRIEF\n${brief}`, MastermindZ, { temperature: 0.3, maxTokens: 1800 });
   const steps: PlanStep[] = mm.steps.map((s, i) => ({
     id: s.id || `S${i + 1}`,
     section: s.section,
@@ -246,7 +246,7 @@ async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
       "devils_advocate",
       `EVENT BRIEF\n${brief}\n\nCURRENT PLAN\nSchedule: ${sectionJson(plan, "schedule")}\nBudget (total ${input.budget}): ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nRULE-CHECK PROBLEMS ALREADY FOUND (do not repeat)\n${ruleIssues.map((i) => `- [${i.severity}] ${i.problem}`).join("\n") || "none"}\n\nThis is review round ${round}. ${round > 1 ? "The Workhorse has applied your earlier fixes; only raise issues that still matter." : ""}`,
       ReviewZ,
-      { temperature: 0.2 },
+      { temperature: 0.2, maxTokens: 2000 },
     );
     risks = ai.risks;
     const aiIssues: Issue[] = ai.issues.map((i, k) => ({ ...i, id: `A${round}-${k + 1}`, source: "ai" }));

@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useRef, useState } from "react";
 import AgentTimeline from "@/components/AgentTimeline";
 import BudgetView from "@/components/plan/BudgetView";
+import HowItWorks from "@/components/HowItWorks";
 import ChecklistView from "@/components/plan/ChecklistView";
 import IssuesView from "@/components/plan/IssuesView";
 import ScheduleView from "@/components/plan/ScheduleView";
@@ -177,6 +178,12 @@ export default function Home() {
             {tab === "review" && <IssuesView reviews={result.reviews} />}
           </div>
         </section>
+      )}
+
+      {!result && (
+        <div className="no-print mt-12">
+          <HowItWorks />
+        </div>
       )}
 
       <footer className="no-print mt-16 text-center text-xs text-slate-500">
