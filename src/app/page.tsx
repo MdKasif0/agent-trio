@@ -2,15 +2,16 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useRef, useState } from "react";
-import AgentTimeline from "@/components/AgentTimeline";
+import AgentFeed from "@/components/AgentFeed";
+import RoundTracker from "@/components/RoundTracker";
 import BudgetView from "@/components/plan/BudgetView";
 import HowItWorks from "@/components/HowItWorks";
 import ChecklistView from "@/components/plan/ChecklistView";
 import IssuesView from "@/components/plan/IssuesView";
 import ScheduleView from "@/components/plan/ScheduleView";
 import { planToICS, planToJSON, planToMarkdown } from "@/lib/exportPlan";
-import { runAgentTrio } from "@/lib/orchestrator";
-import type { AgentEvent, EventInput, FinalResult } from "@/lib/types";
+import { runTrio } from "@/lib/orchestrator";
+import type { AgentEvent, EventInput, FinalResult, RoundInfo } from "@/lib/types";
 
 // The form reads today's date, so it renders in the browser only (no prerender mismatch).
 const EventForm = dynamic(() => import("@/components/EventForm"), {
@@ -34,28 +35,32 @@ export default function Home() {
   const [tab, setTab] = useState<Tab>("schedule");
   const [copied, setCopied] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
-  const counter = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const start = useCallback(async (input: EventInput) => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setEvents([]);
     setResult(null);
     setError(null);
     setRunning(true);
     setTab("schedule");
-    const emit = (agent: AgentEvent["agent"], kind: AgentEvent["kind"], text: string, data?: unknown) =>
-      setEvents((prev) => [...prev, { id: `e${++counter.current}`, ts: Date.now(), agent, kind, text, data }]);
     try {
-      const final = await runAgentTrio(input, emit);
+      // The orchestrator also emits an error event on failure, so the feed explains what happened.
+      const final = await runTrio(input, (e) => setEvents((prev) => [...prev, e]), ctrl.signal);
       setResult(final);
       setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
     } catch (e) {
-      const msg = (e as Error).message || "Something went wrong.";
-      setError(msg);
-      emit("system", "error", msg);
+      setError(ctrl.signal.aborted ? "Planning was cancelled." : (e as Error).message || "Something went wrong.");
     } finally {
+      if (abortRef.current === ctrl) abortRef.current = null;
       setRunning(false);
     }
   }, []);
+
+  const cancel = () => abortRef.current?.abort();
+  const roundInfo = (events.findLast((e) => e.kind === "round")?.data as RoundInfo | undefined) ?? null;
 
   const copyMarkdown = async () => {
     if (!result) return;
@@ -112,7 +117,23 @@ export default function Home() {
           <EventForm onSubmit={start} disabled={running} />
         </div>
         <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-          <h2 className="mb-4 text-lg font-semibold">2. Watch the agents work</h2>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">2. Watch the agents work</h2>
+            {running && (
+              <button
+                type="button"
+                onClick={cancel}
+                className="no-print rounded-lg border border-white/15 px-3 py-1 text-xs text-slate-300 hover:bg-white/10"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+          {(running || events.length > 0) && (
+            <div className="mb-4">
+              <RoundTracker info={roundInfo} />
+            </div>
+          )}
           {events.length === 0 && !running ? (
             <div className="flex h-full min-h-64 flex-col items-center justify-center gap-3 text-center text-sm text-slate-400">
               <p>Pick a preset or fill the form, then press the button.</p>
@@ -122,7 +143,7 @@ export default function Home() {
               </p>
             </div>
           ) : (
-            <AgentTimeline events={events} running={running} />
+            <AgentFeed events={events} running={running} />
           )}
         </div>
       </section>
@@ -143,10 +164,10 @@ export default function Home() {
                 <h2 className="text-2xl font-semibold">{result.input.eventType}</h2>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                    result.status === "approved" ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
+                    result.verified ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
                   }`}
                 >
-                  {result.status === "approved" ? "✓ Checked & approved" : "⚠ Approved with warnings"}
+                  {result.verified ? "Verified ✓" : `⚠ ${result.remainingIssues.length} remaining risk(s)`}
                 </span>
               </div>
               <p className="mt-1 text-sm text-slate-400">

@@ -7,7 +7,6 @@ interface StepItem {
   label: string;
   sublabel?: string;
   status: StepStatus;
-  numberLabel: string;
 }
 
 function buildSteps(info: RoundInfo | null): StepItem[] {
@@ -15,18 +14,16 @@ function buildSteps(info: RoundInfo | null): StepItem[] {
 
   if (!info) {
     return [
-      { key: "draft", label: "Draft", status: "future", numberLabel: "1" },
+      { key: "draft", label: "Draft", status: "future" },
       ...Array.from({ length: maxRounds }, (_, idx) => ({
         key: `round-${idx + 1}`,
         label: `Round ${idx + 1}/${maxRounds}`,
         status: "future" as const,
-        numberLabel: String(idx + 2),
       })),
       {
         key: "final",
         label: "Verified ✓",
         status: "future",
-        numberLabel: String(maxRounds + 2),
       },
     ];
   }
@@ -38,7 +35,6 @@ function buildSteps(info: RoundInfo | null): StepItem[] {
     key: "draft",
     label: "Draft",
     status: currentRound === 0 && !isTerminal ? "current" : "completed",
-    numberLabel: "1",
   };
 
   const roundSteps: StepItem[] = Array.from({ length: maxRounds }, (_, idx) => {
@@ -62,15 +58,13 @@ function buildSteps(info: RoundInfo | null): StepItem[] {
       label: `Round ${roundNumber}/${maxRounds}`,
       sublabel,
       status,
-      numberLabel: String(roundNumber + 1),
     };
   });
 
   const finalStep: StepItem = {
     key: "final",
     label: info.phase === "done_with_risks" ? "Done · open risks" : "Verified ✓",
-    status: isTerminal ? info.phase : "future",
-    numberLabel: String(maxRounds + 2),
+    status: info.phase === "verified" || info.phase === "done_with_risks" ? info.phase : "future",
   };
 
   return [draftStep, ...roundSteps, finalStep];
@@ -86,14 +80,14 @@ function getEdgeClass(left: StepItem, right: StepItem): string {
 }
 
 const NODE_STYLES: Record<StepStatus, string> = {
-  completed: "border-violet-400 bg-violet-500 text-white",
+  completed: "border border-violet-400 bg-violet-500 text-white",
   current:
     "border-2 border-violet-400 bg-violet-500/20 text-violet-200 ring-4 ring-violet-400/20 motion-safe:animate-pulse",
-  future: "border-white/20 bg-slate-950/60 text-slate-400",
+  future: "border-2 border-white/25 bg-slate-950/60 text-slate-400",
   verified:
-    "border-emerald-400 bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.35)]",
+    "border border-emerald-400 bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.35)]",
   done_with_risks:
-    "border-amber-400 bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.35)]",
+    "border border-amber-400 bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.35)]",
 };
 
 const LABEL_STYLES: Record<StepStatus, string> = {
@@ -170,7 +164,7 @@ export default function RoundTracker({ info }: { info: RoundInfo | null }) {
                 <div className={`h-0.5 flex-1 ${leftLineClass}`} aria-hidden="true" />
                 <span
                   aria-hidden="true"
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${NODE_STYLES[step.status]}`}
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${NODE_STYLES[step.status]}`}
                 >
                   {step.status === "completed" || step.status === "verified" ? (
                     <CheckIcon />
@@ -178,9 +172,7 @@ export default function RoundTracker({ info }: { info: RoundInfo | null }) {
                     <WarningIcon />
                   ) : step.status === "current" ? (
                     <span className="h-2 w-2 rounded-full bg-violet-300" />
-                  ) : (
-                    step.numberLabel
-                  )}
+                  ) : null}
                 </span>
                 <div className={`h-0.5 flex-1 ${rightLineClass}`} aria-hidden="true" />
               </div>

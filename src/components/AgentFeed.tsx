@@ -204,7 +204,9 @@ function renderKindDetails(event: AgentEvent) {
     return (
       <ol className="mt-2.5 space-y-1.5">
         {event.data.map((step, index) => {
-          const deps = (step.dependsOn ?? []).filter((dep) => dep.trim().length > 0);
+          const deps = Array.isArray(step.dependsOn)
+            ? step.dependsOn.filter((dep) => typeof dep === "string" && dep.trim().length > 0)
+            : [];
           return (
             <li
               key={step.id || `${step.section}-${index}`}
@@ -387,7 +389,7 @@ export default function AgentFeed({
               }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-3">
+                <div className="flex min-w-[132px] flex-1 items-center gap-3">
                   <span
                     aria-hidden="true"
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${agent.avatarClass}`}
@@ -395,7 +397,7 @@ export default function AgentFeed({
                     {agent.initials}
                   </span>
                   <div className="min-w-0">
-                    <h3 className="truncate text-sm font-semibold text-slate-100">
+                    <h3 className="text-sm font-semibold leading-snug text-slate-100">
                       {agent.name}
                     </h3>
                     {agent.badge ? (
