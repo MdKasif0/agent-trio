@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
+import { PRESETS } from "@/lib/presets";
 import type { EventInput } from "@/lib/types";
 
 type FormValues = {
@@ -42,50 +43,19 @@ function createInitialValues(): FormValues {
   };
 }
 
-const presets: {
-  label: string;
-  values: () => FormValues;
-}[] = [
-  {
-    label: "College fest",
-    values: () => ({
-      eventType: "College tech fest",
-      date: localDateAfter(30),
-      budget: "150000",
-      guests: "400",
-      city: "Pune",
-      startTime: "09:00",
-      endTime: "20:00",
-      notes: "2 tracks: hackathon + cultural night, need sound system",
-    }),
-  },
-  {
-    label: "Workshop",
-    values: () => ({
-      eventType: "AI workshop",
-      date: localDateAfter(14),
-      budget: "25000",
-      guests: "60",
-      city: "Bengaluru",
-      startTime: "10:00",
-      endTime: "17:00",
-      notes: "hands-on, needs Wi-Fi and laptops charging",
-    }),
-  },
-  {
-    label: "Birthday party",
-    values: () => ({
-      eventType: "10th birthday party",
-      date: localDateAfter(10),
-      budget: "15000",
-      guests: "30",
-      city: "Mumbai",
-      startTime: "16:00",
-      endTime: "20:00",
-      notes: "kids + parents, cake, games, eggless",
-    }),
-  },
-];
+const presets = PRESETS.map((p) => ({
+  label: p.label,
+  values: (): FormValues => ({
+    eventType: p.input.eventType,
+    date: localDateAfter(p.daysAhead),
+    budget: String(p.input.budget),
+    guests: String(p.input.guests),
+    city: p.input.city ?? "",
+    startTime: p.input.startTime ?? "10:00",
+    endTime: p.input.endTime ?? "18:00",
+    notes: p.input.notes ?? "",
+  }),
+}));
 
 export default function EventForm({
   onSubmit,
@@ -230,6 +200,7 @@ export default function EventForm({
                 <option value="College tech fest" />
                 <option value="AI workshop" />
                 <option value="Birthday party" />
+                <option value="Wedding reception" />
                 <option value="Wedding reception" />
                 <option value="Team offsite" />
               </datalist>
