@@ -1,0 +1,66 @@
+// Browser-side call to one agent. Validates the JSON with zod and retries once,
+// feeding the validation error back to the model so it can correct itself.
+
+import type { z } from "zod";
+
+export type AgentRole = "mastermind" | "workhorse" | "workhorse_fix" | "devils_advocate";
+type Msg = { role: "user" | "assistant"; content: string };
+
+function extractJson(text: string): unknown {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1));
+    throw new Error("Model did not return JSON");
+  }
+}
+
+async function post(role: AgentRole, messages: Msg[], temperature: number, maxTokens: number): Promise<string> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch("/api/agent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role, messages, temperature, maxTokens }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+    if (res.ok && typeof data.text === "string") return data.text;
+    // back off on rate limits / transient provider errors
+    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      continue;
+    }
+    throw new Error(data.error || `Agent call failed (${res.status})`);
+  }
+  throw new Error("Agent call failed");
+}
+
+export async function chatJSON<T>(
+  role: AgentRole,
+  user: string,
+  schema: z.ZodType<T>,
+  opts: { temperature?: number; maxTokens?: number } = {},
+): Promise<T> {
+  const messages: Msg[] = [{ role: "user", content: user }];
+  let lastError = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const text = await post(role, messages, opts.temperature ?? 0.4, opts.maxTokens ?? 4096);
+    try {
+      const parsed = schema.safeParse(extractJson(text));
+      if (parsed.success) return parsed.data;
+      lastError = parsed.error.issues
+        .slice(0, 5)
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; ");
+    } catch (e) {
+      lastError = (e as Error).message;
+    }
+    messages.push(
+      { role: "assistant", content: text.slice(0, 12_000) },
+      { role: "user", content: `Your JSON was invalid (${lastError}). Reply again with ONLY the corrected JSON object in the required shape.` },
+    );
+  }
+  throw new Error(`Agent output failed validation: ${lastError}`);
+}
