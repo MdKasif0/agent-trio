@@ -55,6 +55,135 @@ function compareScheduleItems(a: ScheduleItem, b: ScheduleItem): number {
   return a.title.localeCompare(b.title);
 }
 
+function ScheduleGapRow({
+  prevEnd,
+  nextStart,
+  gapMinutes,
+}: {
+  prevEnd: string;
+  nextStart: string;
+  gapMinutes: number;
+}) {
+  return (
+    <div className="grid grid-cols-[16px_1fr] gap-x-3 sm:grid-cols-[104px_20px_1fr]">
+      <div className="hidden py-2 text-right font-mono text-[12px] tabular-nums text-ink-3 sm:block">
+        {`${prevEnd}–${nextStart}`}
+      </div>
+      <div className="relative flex justify-center" aria-hidden="true">
+        <span className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-l border-line" />
+        <span className="absolute top-[calc(50%-6px)] left-1/2 z-10 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-line-strong bg-surface" />
+      </div>
+      <div className="pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-line bg-raised px-4 py-2 text-[13px] text-ink-3">
+          <span className="flex items-center gap-2">
+            <span className="font-medium text-ink-2">Free time</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums text-wh">{`${gapMinutes} min`}</span>
+          </span>
+          <span className="font-mono text-[12px] tabular-nums text-ink-3 sm:hidden">
+            {`${prevEnd}–${nextStart}`}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ScheduleSlotCard({
+  item,
+  durationMinutes,
+  isFlagged,
+  isFirst,
+  isLast,
+}: {
+  item: ScheduleItem;
+  durationMinutes: number | null;
+  isFlagged: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-[16px_1fr] gap-x-3 sm:grid-cols-[104px_20px_1fr]">
+      <div className="hidden sm:block sm:pt-6 sm:text-right">
+        <span
+          className={`font-mono text-[13px] leading-[22px] font-medium tabular-nums ${
+            isFlagged ? "text-da" : "text-ink"
+          }`}
+        >
+          {`${item.start}–${item.end}`}
+        </span>
+      </div>
+
+      <div className="relative flex justify-center" aria-hidden="true">
+        {!isFirst ? (
+          <span className="absolute top-0 left-1/2 h-[26px] -translate-x-1/2 border-l border-line sm:h-[30px]" />
+        ) : null}
+        {!isLast ? (
+          <span className="absolute top-[26px] bottom-0 left-1/2 -translate-x-1/2 border-l border-line sm:top-[30px]" />
+        ) : null}
+        <span
+          className={`absolute top-[26px] left-1/2 z-10 h-2.5 w-2.5 -translate-x-1/2 rounded-full sm:top-[30px] ${
+            isFlagged
+              ? "bg-da ring-4 ring-da-soft"
+              : isFirst
+                ? "bg-wh ring-4 ring-wh-soft"
+                : "border-2 border-line-strong bg-surface"
+          }`}
+        />
+      </div>
+
+      <div className={isLast ? "" : "pb-3"}>
+        <article
+          className={`p-5 transition-colors duration-150 sm:p-6 ${
+            isFlagged
+              ? "animate-flash rounded-2xl border border-da bg-da-soft shadow-card"
+              : "card hover:border-line-strong"
+          }`}
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 space-y-1.5">
+              <div
+                className={`flex flex-wrap items-center gap-2 ${
+                  durationMinutes === null && !isFlagged ? "sm:hidden" : ""
+                }`}
+              >
+                <span
+                  className={`font-mono text-[13px] font-medium tabular-nums sm:hidden ${
+                    isFlagged ? "text-da" : "text-ink"
+                  }`}
+                >
+                  {`${item.start}–${item.end}`}
+                </span>
+                {durationMinutes !== null ? (
+                  <span className="chip chip-neutral font-mono tabular-nums">
+                    {`${durationMinutes} min`}
+                  </span>
+                ) : null}
+                {isFlagged ? (
+                  <span className="chip chip-da animate-pop">
+                    <span className="h-1.5 w-1.5 rounded-full bg-da" aria-hidden="true" />
+                    {"Flagged by Devil's Advocate"}
+                  </span>
+                ) : null}
+              </div>
+
+              <h3 className="h2">{item.title}</h3>
+
+              {item.description ? (
+                <p className="text-[15px] leading-relaxed text-ink-2">{item.description}</p>
+              ) : null}
+            </div>
+
+            {item.owner ? (
+              <span className="chip chip-neutral shrink-0 self-start">{item.owner}</span>
+            ) : null}
+          </div>
+        </article>
+      </div>
+    </div>
+  );
+}
+
 /** Vertical event schedule timeline sorted by start time, highlighting free-time gaps over 30 minutes and flagged slots. */
 export default function ScheduleView({
   items,
@@ -116,115 +245,20 @@ export default function ScheduleView({
               style={{ animationDelay: `${Math.min(index, 7) * 35}ms` }}
             >
               {hasGap ? (
-                <div className="grid grid-cols-[16px_1fr] gap-x-3 sm:grid-cols-[104px_20px_1fr]">
-                  <div className="hidden py-2 text-right font-mono text-[12px] tabular-nums text-ink-3 sm:block">
-                    {`${prevItem.end}–${item.start}`}
-                  </div>
-
-                  <div className="relative flex justify-center" aria-hidden="true">
-                    <span className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-l border-line" />
-                    <span className="absolute top-[calc(50%-6px)] left-1/2 z-10 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-line-strong bg-surface" />
-                  </div>
-
-                  <div className="pb-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-line bg-raised px-4 py-2 text-[13px] text-ink-3">
-                      <span className="flex items-center gap-2">
-                        <span className="font-medium text-ink-2">Free time</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums text-wh">
-                          {`${gapMinutes} min`}
-                        </span>
-                      </span>
-                      <span className="font-mono text-[12px] tabular-nums text-ink-3 sm:hidden">
-                        {`${prevItem.end}–${item.start}`}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                <ScheduleGapRow
+                  prevEnd={prevItem.end}
+                  nextStart={item.start}
+                  gapMinutes={gapMinutes}
+                />
               ) : null}
 
-              <div className="grid grid-cols-[16px_1fr] gap-x-3 sm:grid-cols-[104px_20px_1fr]">
-                <div className="hidden sm:block sm:pt-6 sm:text-right">
-                  <span
-                    className={`font-mono text-[13px] leading-[22px] font-medium tabular-nums ${
-                      isFlagged ? "text-da" : "text-ink"
-                    }`}
-                  >
-                    {`${item.start}–${item.end}`}
-                  </span>
-                </div>
-
-                <div className="relative flex justify-center" aria-hidden="true">
-                  {!isFirst ? (
-                    <span className="absolute top-0 left-1/2 h-[26px] -translate-x-1/2 border-l border-line sm:h-[30px]" />
-                  ) : null}
-                  {!isLast ? (
-                    <span className="absolute top-[26px] bottom-0 left-1/2 -translate-x-1/2 border-l border-line sm:top-[30px]" />
-                  ) : null}
-                  <span
-                    className={`absolute top-[26px] left-1/2 z-10 h-2.5 w-2.5 -translate-x-1/2 rounded-full sm:top-[30px] ${
-                      isFlagged
-                        ? "bg-da ring-4 ring-da-soft"
-                        : isFirst
-                          ? "bg-wh ring-4 ring-wh-soft"
-                          : "border-2 border-line-strong bg-surface"
-                    }`}
-                  />
-                </div>
-
-                <div className={isLast ? "" : "pb-3"}>
-                  <article
-                    className={`p-5 transition-colors duration-150 sm:p-6 ${
-                      isFlagged
-                        ? "animate-flash rounded-2xl border border-da bg-da-soft shadow-card"
-                        : "card hover:border-line-strong"
-                    }`}
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0 space-y-1.5">
-                        <div
-                          className={`flex flex-wrap items-center gap-2 ${
-                            durationMinutes === null && !isFlagged ? "sm:hidden" : ""
-                          }`}
-                        >
-                          <span
-                            className={`font-mono text-[13px] font-medium tabular-nums sm:hidden ${
-                              isFlagged ? "text-da" : "text-ink"
-                            }`}
-                          >
-                            {`${item.start}–${item.end}`}
-                          </span>
-                          {durationMinutes !== null ? (
-                            <span className="chip chip-neutral font-mono tabular-nums">
-                              {`${durationMinutes} min`}
-                            </span>
-                          ) : null}
-                          {isFlagged ? (
-                            <span className="chip chip-da animate-pop">
-                              <span className="h-1.5 w-1.5 rounded-full bg-da" aria-hidden="true" />
-                              {"Flagged by Devil's Advocate"}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <h3 className="h2">{item.title}</h3>
-
-                        {item.description ? (
-                          <p className="text-[15px] leading-relaxed text-ink-2">
-                            {item.description}
-                          </p>
-                        ) : null}
-                      </div>
-
-                      {item.owner ? (
-                        <span className="chip chip-neutral shrink-0 self-start">
-                          {item.owner}
-                        </span>
-                      ) : null}
-                    </div>
-                  </article>
-                </div>
-              </div>
+              <ScheduleSlotCard
+                item={item}
+                durationMinutes={durationMinutes}
+                isFlagged={isFlagged}
+                isFirst={isFirst}
+                isLast={isLast}
+              />
             </li>
           );
         })}

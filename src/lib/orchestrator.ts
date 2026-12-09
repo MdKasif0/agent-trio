@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { chatJSON, QuotaError, setRateLimitListener } from "./agentClient";
+import { formatLocalDate, formatMoney, pad2 } from "./format";
 import { BUDGET_FORMAT, CHECKLIST_FORMAT, SCHEDULE_FORMAT, describeEvent } from "./prompts";
 import type {
   AgentEvent,
@@ -77,17 +78,18 @@ const ReviewZ = z.object({
 // ---------- helpers ----------
 type Emit = (agent: AgentName, kind: AgentEvent["kind"], text: string, data?: unknown) => void;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-function normTime(t: string): string {
+const normTime = (t: string): string => {
   const m = toMinutes(t);
-  return Number.isNaN(m) ? t : `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-}
+  return Number.isNaN(m) ? t : `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
+};
 
 function addDays(iso: string, delta: number): string {
   const d = new Date(`${iso}T00:00:00`);
   d.setDate(d.getDate() + delta);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return formatLocalDate(d);
 }
+
+const toPercent = (amount: number, total: number) => (total > 0 ? +((amount / total) * 100).toFixed(1) : 0);
 
 function toSchedule(raw: z.infer<typeof ScheduleZ>): ScheduleItem[] {
   return raw.items
@@ -98,7 +100,7 @@ function toSchedule(raw: z.infer<typeof ScheduleZ>): ScheduleItem[] {
 function toBudget(raw: z.infer<typeof BudgetZ>, input: EventInput): BudgetPlan {
   const lines = raw.lines.map((l, i) => {
     const amount = Math.round(l.amount);
-    return { id: `B${i + 1}`, category: l.category, amount, notes: l.notes, percent: +((amount / input.budget) * 100).toFixed(1) };
+    return { id: `B${i + 1}`, category: l.category, amount, notes: l.notes, percent: toPercent(amount, input.budget) };
   });
   return { total: input.budget, currency: input.currency, lines, reserve: Math.round(raw.reserve) };
 }
@@ -112,10 +114,10 @@ function toChecklist(raw: z.infer<typeof ChecklistZ>, input: EventInput): Checkl
 const sectionJson = (plan: EventPlan, s: Section) =>
   JSON.stringify(
     s === "schedule"
-      ? { items: plan.schedule.map(({ id: _id, ...r }) => r) }
+      ? { items: plan.schedule.map(({ start, end, title, description, owner }) => ({ start, end, title, description, owner })) }
       : s === "budget"
         ? { lines: plan.budget.lines.map(({ category, amount, notes }) => ({ category, amount, notes })), reserve: plan.budget.reserve }
-        : { items: plan.checklist.map(({ id: _id, dueDate: _d, ...r }) => r) },
+        : { items: plan.checklist.map(({ task, category, dueDaysBefore, owner, priority }) => ({ task, category, dueDaysBefore, owner, priority })) },
   );
 
 /** Short, human-readable summary of a section: enough for consistency, far fewer tokens than JSON. */
@@ -182,8 +184,7 @@ function issueKey(i: Pick<Issue, "section" | "problem">) {
 }
 
 const SECTIONS: Section[] = ["budget", "schedule", "checklist"];
-const fmtMoney = (n: number, c: string) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(n);
+const fmtMoney = formatMoney;
 
 /**
  * Order sections by the Mastermind's step dependencies, in waves of at most 2.
@@ -262,7 +263,7 @@ export function enforceBudget(plan: EventPlan, input: EventInput, round: number)
   const factor = (input.budget - reserve) / allocated;
   plan.budget.lines = lines.map((l) => {
     const amount = Math.floor(l.amount * factor);
-    return { ...l, amount, percent: +((amount / input.budget) * 100).toFixed(1) };
+    return { ...l, amount, percent: toPercent(amount, input.budget) };
   });
   plan.budget.reserve = reserve;
   const after = plan.budget.lines.reduce((n, l) => n + l.amount, 0) + reserve;
@@ -283,6 +284,64 @@ function abortError(signal?: AbortSignal) {
   return signal?.reason instanceof Error ? signal.reason : new DOMException("Planning was cancelled", "AbortError");
 }
 
+async function runWithRateLimit(
+  emit: Emit,
+  cancelledText: string,
+  errorPrefix: string,
+  run: () => Promise<FinalResult>,
+  signal?: AbortSignal,
+): Promise<FinalResult> {
+  setRateLimitListener((sec) => emit("system", "message", `AI provider rate limit hit — waiting ${sec}s and retrying…`));
+  try {
+    return await run();
+  } catch (e) {
+    if ((e as Error).name === "AbortError" || signal?.aborted) {
+      emit("system", "error", cancelledText);
+      throw abortError(signal);
+    }
+    emit("system", "error", `${errorPrefix}: ${(e as Error).message}`);
+    throw e;
+  } finally {
+    setRateLimitListener(null);
+  }
+}
+
+async function reviseSection(opts: {
+  section: Section;
+  round: number;
+  prompt: string;
+  input: EventInput;
+  plan: EventPlan;
+  steps: PlanStep[];
+  revisionLog: RevisionEntry[];
+  emit: Emit;
+  artifactText: string;
+  errorVerb: string;
+  emitNotes: boolean;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const { section, round, prompt, input, plan, steps, revisionLog, emit, artifactText, errorVerb, emitNotes, signal } = opts;
+  try {
+    const res = applySection(section, await callSection(section, "workhorse_fix", prompt, signal), input);
+    const before: EventPlan = structuredClone(plan);
+    Object.assign(plan, res.plan);
+    steps.filter((st) => st.section === section).forEach((st) => (st.status = "revised"));
+    const changes = diffSection(before, plan, section, input, round);
+    revisionLog.push(...changes);
+    emit("workhorse", "artifact", artifactText, structuredClone(plan));
+    for (const ch of changes.slice(0, 6)) {
+      emit("workhorse", "fix", `${ch.label}: ${ch.before} → ${ch.after}${ch.note ? `, ${ch.note}` : ""}`, ch);
+    }
+    if (emitNotes) {
+      if (res.fixNotes.length) emit("workhorse", "message", res.fixNotes.slice(0, 4).join(" · "));
+      else if (!changes.length) emit("workhorse", "message", `Revised ${section}. ${res.note}`);
+    }
+  } catch (e) {
+    if (signal?.aborted || e instanceof QuotaError) throw e;
+    emit("workhorse", "error", `Could not ${errorVerb} ${section} (${(e as Error).message}); keeping the previous version.`);
+  }
+}
+
 // ---------- orchestrator ----------
 /** Run the full Agent Trio. `onEvent` receives every live event; pass an AbortSignal to cancel. */
 export async function runTrio(input: EventInput, onEvent: (e: AgentEvent) => void, signal?: AbortSignal): Promise<FinalResult> {
@@ -292,19 +351,7 @@ export async function runTrio(input: EventInput, onEvent: (e: AgentEvent) => voi
 }
 
 export async function runAgentTrio(input: EventInput, emit: Emit, signal?: AbortSignal): Promise<FinalResult> {
-  setRateLimitListener((sec) => emit("system", "message", `AI provider rate limit hit — waiting ${sec}s and retrying…`));
-  try {
-    return await runInner(input, emit, signal);
-  } catch (e) {
-    if ((e as Error).name === "AbortError" || signal?.aborted) {
-      emit("system", "error", "Planning cancelled.");
-      throw abortError(signal);
-    }
-    emit("system", "error", `The team could not finish: ${(e as Error).message}`);
-    throw e;
-  } finally {
-    setRateLimitListener(null);
-  }
+  return runWithRateLimit(emit, "Planning cancelled.", "The team could not finish", () => runInner(input, emit, signal), signal);
 }
 
 async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Promise<FinalResult> {
@@ -493,23 +540,20 @@ async function reviewLoop(ctx: LoopCtx): Promise<FinalResult> {
       const user = `EVENT BRIEF\n${brief}\n\nSTEPS BEING REVISED\n${stepLines}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${SECTIONS.filter((x) => x !== sec)
         .map((x) => `${x}: ${sectionSummary(plan, x)}`)
         .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${list.map((i) => `- ${i.id} [${i.severity}] ${i.problem} FIX: ${i.fix}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
-      try {
-        const res = applySection(sec, await callSection(sec, "workhorse_fix", user, signal), input);
-        const before: EventPlan = structuredClone(plan);
-        Object.assign(plan, res.plan);
-        bySection(sec).forEach((st) => (st.status = "revised"));
-        const changes = diffSection(before, plan, sec, input, r);
-        emit("workhorse", "artifact", `Revised the ${sec}`, structuredClone(plan));
-        revisionLog.push(...changes);
-        for (const ch of changes.slice(0, 6)) {
-          emit("workhorse", "fix", `${ch.label}: ${ch.before} → ${ch.after}${ch.note ? `, ${ch.note}` : ""}`, ch);
-        }
-        if (res.fixNotes.length) emit("workhorse", "message", res.fixNotes.slice(0, 4).join(" · "));
-        else if (!changes.length) emit("workhorse", "message", `Revised ${sec}. ${res.note}`);
-      } catch (e) {
-        if (signal?.aborted || e instanceof QuotaError) throw e;
-        emit("workhorse", "error", `Could not revise ${sec} (${(e as Error).message}); keeping the previous version.`);
-      }
+      await reviseSection({
+        section: sec,
+        round: r,
+        prompt: user,
+        input,
+        plan,
+        steps,
+        revisionLog,
+        emit,
+        artifactText: `Revised the ${sec}`,
+        errorVerb: "revise",
+        emitNotes: true,
+        signal,
+      });
     }
   }
 
@@ -522,7 +566,7 @@ async function reviewLoop(ctx: LoopCtx): Promise<FinalResult> {
   }
   if (net.length) emit("system", "artifact", "Budget scaled to fit", structuredClone(plan));
   const finalRules = runRuleChecks(input, plan);
-  const lastAi = reviews[reviews.length - 1].issues.filter((i) => i.source === "ai");
+  const lastAi = reviews.at(-1)?.issues.filter((i) => i.source === "ai") ?? [];
   const remainingIssues = [...finalRules, ...lastAi];
   const verified =
     !remainingIssues.some((i) => i.severity === "critical") && !finalRules.some((i) => i.severity !== "minor");
@@ -575,19 +619,7 @@ export async function runWhatIf(
 ): Promise<FinalResult> {
   let n = 0;
   const emit: Emit = (agent, kind, text, data) => onEvent({ id: `w${++n}`, ts: Date.now(), agent, kind, text, data });
-  setRateLimitListener((sec) => emit("system", "message", `AI provider rate limit hit — waiting ${sec}s and retrying…`));
-  try {
-    return await whatIfInner(prev, change, emit, signal);
-  } catch (e) {
-    if ((e as Error).name === "AbortError" || signal?.aborted) {
-      emit("system", "error", "What-if cancelled.");
-      throw abortError(signal);
-    }
-    emit("system", "error", `The team could not finish the what-if: ${(e as Error).message}`);
-    throw e;
-  } finally {
-    setRateLimitListener(null);
-  }
+  return runWithRateLimit(emit, "What-if cancelled.", "The team could not finish the what-if", () => whatIfInner(prev, change, emit, signal), signal);
 }
 
 async function whatIfInner(
@@ -654,18 +686,20 @@ async function whatIfInner(
     const user = `EVENT BRIEF (UPDATED)\n${brief}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${SECTIONS.filter((x) => x !== sec)
       .map((x) => `${x}: ${sectionJson(plan, x)}`)
       .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${mine.map((st) => `- ${st.id} [major] What-if change (${changeText}). FIX: ${st.instructions}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
-    try {
-      const res = applySection(sec, await callSection(sec, "workhorse_fix", user, signal), input);
-      const before: EventPlan = structuredClone(plan);
-      Object.assign(plan, res.plan);
-      const changes = diffSection(before, plan, sec, input, 0);
-      revisionLog.push(...changes);
-      emit("workhorse", "artifact", `Adjusted the ${sec}`, structuredClone(plan));
-      for (const ch of changes.slice(0, 6)) emit("workhorse", "fix", `${ch.label}: ${ch.before} → ${ch.after}${ch.note ? `, ${ch.note}` : ""}`, ch);
-    } catch (e) {
-      if (signal?.aborted || e instanceof QuotaError) throw e;
-      emit("workhorse", "error", `Could not adjust ${sec} (${(e as Error).message}); keeping the previous version.`);
-    }
+    await reviseSection({
+      section: sec,
+      round: 0,
+      prompt: user,
+      input,
+      plan,
+      steps: mine,
+      revisionLog,
+      emit,
+      artifactText: `Adjusted the ${sec}`,
+      errorVerb: "adjust",
+      emitNotes: false,
+      signal,
+    });
     mine.forEach((st) => {
       st.status = "done";
       emit("workhorse", "step_done", `Done ${st.id}: ${st.title}`, { ...st });

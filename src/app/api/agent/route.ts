@@ -29,6 +29,19 @@ const WINDOW_MS = 60_000;
 const MAX_PER_WINDOW = 30;
 const hits = new Map<string, number[]>();
 
+function pruneRateLimits(now: number) {
+  for (const [key, timestamps] of hits) {
+    const fresh = timestamps.filter((t) => now - t < WINDOW_MS);
+    if (fresh.length === 0) hits.delete(key);
+    else hits.set(key, fresh);
+  }
+  while (hits.size > 5_000) {
+    const oldest = hits.keys().next().value;
+    if (oldest === undefined) break;
+    hits.delete(oldest);
+  }
+}
+
 function rateLimited(ip: string): number {
   const now = Date.now();
   const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
@@ -38,7 +51,7 @@ function rateLimited(ip: string): number {
   }
   recent.push(now);
   hits.set(ip, recent);
-  if (hits.size > 5_000) hits.clear(); // keep memory bounded
+  if (hits.size > 5_000) pruneRateLimits(now);
   return 0;
 }
 
@@ -99,8 +112,8 @@ export async function POST(request: Request) {
   if (allExhausted(modelChain(MODELS[role]))) return Response.json(DAILY, { status: 429 });
 
   try {
-    // Try the agent's own model first; if Groq rate-limits it (per minute or per day),
-    // move on to the next model, which has its own separate budget.
+    // Try the agent's own model first; if rate-limited (per minute or per day),
+    // move on to the next fallback model, which has its own separate quota.
     const chain = availableModels(modelChain(MODELS[role]));
     let lastErr: unknown;
     for (const model of chain) {
@@ -123,10 +136,10 @@ export async function POST(request: Request) {
     throw lastErr;
   } catch (e) {
     // Never forward the key or raw provider errors to the client: log them, return a safe message.
-    const err = e as { status?: number; message?: string; headers?: Headers; retryAfter?: number };
-    const tooLarge = err.message?.includes("Request too large");
+    const err = getErrorInfo(e);
+    const tooLarge = err.message.includes("Request too large");
     const status = tooLarge ? 413 : err.status === 429 ? 429 : 502;
-    const retryAfter = err.retryAfter ?? err.headers?.get?.("retry-after");
+    const retryAfter = err.retryAfter;
     // Every model is out of its daily budget: tell the browser not to keep retrying.
     if (err.status === 429 && allExhausted(modelChain(MODELS[role]))) {
       console.error("agent route: all models over their daily limit", role);
@@ -136,10 +149,27 @@ export async function POST(request: Request) {
       ? "This request is larger than the AI provider's per-minute limit for this model."
       : err.status === 429
         ? "The AI provider is rate-limiting us. Wait a few seconds and try again."
-        : err.message?.includes("_API_KEY is not set")
+        : err.message.includes("_API_KEY is not set")
           ? "The server is not configured with an AI key yet."
           : "The AI provider returned an error.";
-    console.error("agent route error:", role, err.status, err.message?.slice(0, 300));
-    return Response.json({ error: msg, retryAfter: retryAfter ? Number(retryAfter) : undefined }, { status });
+    console.error("agent route error:", role, err.status, err.message.slice(0, 300));
+    return Response.json({ error: msg, retryAfter }, { status });
   }
+}
+
+function getErrorInfo(error: unknown): { status?: number; message: string; retryAfter?: number } {
+  const err = error as { status?: number; message?: string; headers?: Headers; retryAfter?: number } | null;
+  const headerRetry = err?.headers?.get?.("retry-after");
+  const parsedHeader = headerRetry ? Number(headerRetry) : NaN;
+  const retryAfter =
+    typeof err?.retryAfter === "number" && Number.isFinite(err.retryAfter)
+      ? err.retryAfter
+      : Number.isFinite(parsedHeader)
+        ? parsedHeader
+        : undefined;
+  return {
+    status: typeof err?.status === "number" ? err.status : undefined,
+    message: typeof err?.message === "string" ? err.message : "",
+    retryAfter,
+  };
 }

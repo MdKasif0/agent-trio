@@ -14,6 +14,7 @@ import ChecklistView from "@/components/plan/ChecklistView";
 import RisksFixesView from "@/components/plan/RisksFixesView";
 import ScheduleView from "@/components/plan/ScheduleView";
 import { planToICS, planToJSON, planToMarkdown } from "@/lib/exportPlan";
+import { formatCount, formatMoney } from "@/lib/format";
 import { runTrio, runWhatIf } from "@/lib/orchestrator";
 import type { AgentEvent, EventInput, EventPlan, FinalResult, Issue, ReviewResult, RoundInfo } from "@/lib/types";
 
@@ -41,9 +42,6 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 const STORAGE_KEY = "agent-trio:last-plan";
 const REPO = "https://github.com/MdKasif0/agent-trio";
-
-const inr = (n: number, c: string) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(n);
 
 // ---------- tiny icons (stroke = currentColor) ----------
 const I = {
@@ -113,6 +111,69 @@ function flagged(plan: EventPlan, issues: Issue[]) {
   };
 }
 
+/** Collapse repeated system notes (e.g. rate-limit waits) into one line with a counter. */
+function appendAgentEvent(prev: AgentEvent[], next: AgentEvent): AgentEvent[] {
+  const last = prev.at(-1);
+  if (
+    last &&
+    next.agent === "system" &&
+    next.kind === "message" &&
+    last.agent === "system" &&
+    last.text.replace(/ \(×\d+\)$/, "") === next.text
+  ) {
+    const count = (Number(/×(\d+)\)$/.exec(last.text)?.[1]) || 1) + 1;
+    return [...prev.slice(0, -1), { ...next, id: last.id, text: `${next.text} (×${count})` }];
+  }
+  return [...prev, next];
+}
+
+function loadSavedPlan(): FinalResult | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const saved = raw ? (JSON.parse(raw) as FinalResult) : null;
+    return saved?.plan && saved.input && Array.isArray(saved.reviews) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function ExportActions({
+  copied,
+  onCopyMarkdown,
+  onDownloadICS,
+  onDownloadJSON,
+  onPrint,
+}: {
+  copied: boolean;
+  onCopyMarkdown: () => void;
+  onDownloadICS: () => void;
+  onDownloadJSON: () => void;
+  onPrint: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Export the plan">
+      <button type="button" onClick={onCopyMarkdown} className="btn btn-secondary btn-sm" aria-live="polite">
+        <Icon d={copied ? I.check : I.copy} size={14} />
+        {copied ? "Copied" : "Markdown"}
+      </button>
+      <button
+        type="button"
+        onClick={onDownloadICS}
+        className="btn btn-secondary btn-sm"
+        title="Add the schedule to your calendar"
+      >
+        <Icon d={I.cal} size={14} /> .ics
+      </button>
+      <button type="button" onClick={onDownloadJSON} className="btn btn-secondary btn-sm">
+        <Icon d={I.code} size={14} /> JSON
+      </button>
+      <button type="button" onClick={onPrint} className="btn btn-primary btn-sm">
+        <Icon d={I.print} size={14} /> Print / PDF
+      </button>
+    </div>
+  );
+}
+
 export default function Home() {
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [running, setRunning] = useState(false);
@@ -128,21 +189,17 @@ export default function Home() {
   const abortRef = useRef<AbortController | null>(null);
   const retryRef = useRef<(() => void) | null>(null);
   const workRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   // Restore the last finished plan (best effort: storage can be blocked or corrupt).
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const saved = raw ? (JSON.parse(raw) as FinalResult) : null;
-      if (saved?.plan && saved.input && Array.isArray(saved.reviews)) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from storage after mount
-        setResult(saved);
-        setInput(saved.input);
-        setRestored(true);
-        setShowForm(false);
-      }
-    } catch {
-      /* ignore */
+    const saved = loadSavedPlan();
+    if (saved) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from storage after mount
+      setResult(saved);
+      setInput(saved.input);
+      setRestored(true);
+      setShowForm(false);
     }
   }, []);
 
@@ -175,19 +232,7 @@ export default function Home() {
     setShowForm(false);
     setTimeout(() => workRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
     try {
-      const final = await run(
-        (e) =>
-          setEvents((prev) => {
-            // Collapse repeated system notes (e.g. rate-limit waits) into one line with a counter.
-            const last = prev[prev.length - 1];
-            if (last && e.agent === "system" && e.kind === "message" && last.agent === "system" && last.text.replace(/ \(×\d+\)$/, "") === e.text) {
-              const n = (Number(/×(\d+)\)$/.exec(last.text)?.[1]) || 1) + 1;
-              return [...prev.slice(0, -1), { ...e, id: last.id, text: `${e.text} (×${n})` }];
-            }
-            return [...prev, e];
-          }),
-        ctrl.signal,
-      );
+      const final = await run((e) => setEvents((prev) => appendAgentEvent(prev, e)), ctrl.signal);
       setResult(final);
       setInput(final.input);
       try {
@@ -271,14 +316,23 @@ export default function Home() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Arrow keys move between tabs (WAI-ARIA tabs pattern).
+  // Arrow/Home/End keys move between tabs (WAI-ARIA tabs pattern).
   const onTabKey = (e: React.KeyboardEvent) => {
     const i = TABS.findIndex((t) => t.id === tab);
-    const next = e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i + TABS.length - 1) % TABS.length : -1;
+    const next =
+      e.key === "ArrowRight"
+        ? (i + 1) % TABS.length
+        : e.key === "ArrowLeft"
+          ? (i + TABS.length - 1) % TABS.length
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? TABS.length - 1
+              : -1;
     if (next < 0) return;
     e.preventDefault();
     setTab(TABS[next].id);
-    document.getElementById(`tab-${TABS[next].id}`)?.focus();
+    tabRefs.current[next]?.focus();
   };
 
   const caught = result?.reviews.reduce((n, r) => n + r.issues.length, 0) ?? 0;
@@ -289,9 +343,8 @@ export default function Home() {
       <div className="no-print flex min-h-full flex-1 flex-col">
         {/* Nav */}
         <header
-          className={`sticky top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-200 ${
-            scrolled ? "border-b border-line bg-canvas/80 backdrop-blur-md" : "border-b border-transparent"
-          }`}
+          className={`sticky top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-200 ${scrolled ? "border-b border-line bg-canvas/80 backdrop-blur-md" : "border-b border-transparent"
+            }`}
         >
           <nav className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between px-4 sm:px-6" aria-label="Main">
             <a href="#top" className="rounded-lg" aria-label="Agent Trio, back to top">
@@ -357,8 +410,8 @@ export default function Home() {
                   </h2>
                   <p className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[12.5px] text-ink-3 tabular-nums">
                     <span>{input.date}</span>
-                    <span>{input.guests.toLocaleString("en-IN")} guests</span>
-                    <span>{inr(input.budget, input.currency)}</span>
+                    <span>{formatCount(input.guests)} guests</span>
+                    <span>{formatMoney(input.budget, input.currency)}</span>
                     {input.city && <span className="font-sans">{input.city}</span>}
                   </p>
                 </div>
@@ -462,7 +515,7 @@ export default function Home() {
                             <span className="font-mono tabular-nums">{caught}</span> issue{caught === 1 ? "" : "s"} caught ·{" "}
                             <span className="font-mono tabular-nums">{fixed}</span> fixed
                             {result.whatIf
-                              ? ` · what-if from ${inr(result.whatIf.budgetFrom, result.input.currency)} / ${result.whatIf.guestsFrom} guests`
+                              ? ` · what-if from ${formatMoney(result.whatIf.budgetFrom, result.input.currency)} / ${result.whatIf.guestsFrom} guests`
                               : ""}
                           </>
                         ) : (
@@ -471,34 +524,24 @@ export default function Home() {
                       </p>
                     </div>
                     {result && (
-                      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Export the plan">
-                        <button type="button" onClick={copyMarkdown} className="btn btn-secondary btn-sm" aria-live="polite">
-                          <Icon d={copied ? I.check : I.copy} size={14} />
-                          {copied ? "Copied" : "Markdown"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => download(planToICS(result), "ics", "text/calendar")}
-                          className="btn btn-secondary btn-sm"
-                          title="Add the schedule to your calendar"
-                        >
-                          <Icon d={I.cal} size={14} /> .ics
-                        </button>
-                        <button type="button" onClick={() => download(planToJSON(result), "json", "application/json")} className="btn btn-secondary btn-sm">
-                          <Icon d={I.code} size={14} /> JSON
-                        </button>
-                        <button type="button" onClick={() => window.print()} className="btn btn-primary btn-sm">
-                          <Icon d={I.print} size={14} /> Print / PDF
-                        </button>
-                      </div>
+                      <ExportActions
+                        copied={copied}
+                        onCopyMarkdown={copyMarkdown}
+                        onDownloadICS={() => download(planToICS(result), "ics", "text/calendar")}
+                        onDownloadJSON={() => download(planToJSON(result), "json", "application/json")}
+                        onPrint={() => window.print()}
+                      />
                     )}
                   </div>
 
                   <div className="mt-4 max-w-full overflow-x-auto">
                     <div role="tablist" aria-label="Plan sections" className="tabs" onKeyDown={onTabKey}>
-                      {TABS.map((t) => (
+                      {TABS.map((t, index) => (
                         <button
                           key={t.id}
+                          ref={(el) => {
+                            tabRefs.current[index] = el;
+                          }}
                           id={`tab-${t.id}`}
                           role="tab"
                           type="button"

@@ -1,6 +1,7 @@
 // Deterministic checks the Devil's Advocate runs before its AI review.
 // These catch the mistakes LLMs make most: arithmetic, overlapping times, impossible deadlines.
 
+import { formatMoney } from "./format";
 import type { EventInput, EventPlan, Issue, ScheduleItem } from "./types";
 
 export function toMinutes(hhmm: string): number {
@@ -15,8 +16,7 @@ export function daysUntil(dateIso: string, from = new Date()): number {
   return Math.round((target.getTime() - today.getTime()) / 86_400_000);
 }
 
-const money = (n: number, currency: string) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 }).format(n);
+const money = formatMoney;
 
 let counter = 0;
 const issue = (i: Omit<Issue, "id" | "source">): Issue => ({ ...i, id: `R${++counter}`, source: "rule" });

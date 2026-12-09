@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
+import { formatCount, formatMoney, localDateOffset } from "@/lib/format";
 import { PRESETS } from "@/lib/presets";
 import type { EventInput } from "@/lib/types";
 
@@ -18,19 +19,10 @@ type FormValues = {
 type FormField = keyof FormValues;
 type FormErrors = Partial<Record<FormField, string>>;
 
-function localDateAfter(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 function createInitialValues(): FormValues {
   return {
     eventType: "",
-    date: localDateAfter(0),
+    date: localDateOffset(0),
     budget: "",
     guests: "",
     city: "",
@@ -40,17 +32,13 @@ function createInitialValues(): FormValues {
   };
 }
 
-const currencyFormatter = new Intl.NumberFormat("en-IN", {
-  maximumFractionDigits: 0,
-});
-
 const presets = PRESETS.map((p) => ({
   label: p.label,
   budget: p.input.budget,
   guests: p.input.guests,
   values: (): FormValues => ({
     eventType: p.input.eventType,
-    date: localDateAfter(p.daysAhead),
+    date: localDateOffset(p.daysAhead),
     budget: String(p.input.budget),
     guests: String(p.input.guests),
     city: p.input.city ?? "",
@@ -70,11 +58,11 @@ export default function EventForm({
   const [values, setValues] = useState<FormValues>(createInitialValues);
   const [errors, setErrors] = useState<FormErrors>({});
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
-  const today = localDateAfter(0);
+  const today = localDateOffset(0);
   const budgetAmount = Number(values.budget);
   const budgetPreview =
     values.budget.trim() && Number.isFinite(budgetAmount)
-      ? `₹${currencyFormatter.format(budgetAmount)}`
+      ? formatMoney(budgetAmount, "INR")
       : null;
 
   function updateField(field: FormField, value: string) {
@@ -117,8 +105,8 @@ export default function EventForm({
     }
     if (!values.guests.trim()) {
       nextErrors.guests = "Enter the number of guests.";
-    } else if (!Number.isFinite(guests) || guests < 1) {
-      nextErrors.guests = "Guests must be a positive number.";
+    } else if (!Number.isInteger(guests) || guests < 1) {
+      nextErrors.guests = "Guests must be a positive whole number.";
     }
     if (!values.startTime) {
       nextErrors.startTime = "Choose a start time.";
@@ -199,9 +187,9 @@ export default function EventForm({
           >
             <span className="block text-[13px] font-medium text-ink">{preset.label}</span>
             <span className="mt-0.5 block text-[11px] leading-snug text-ink-3">
-              <span className="font-mono tabular-nums">₹{currencyFormatter.format(preset.budget)}</span>
+              <span className="font-mono tabular-nums">{formatMoney(preset.budget, "INR")}</span>
               {" · "}
-              <span className="font-mono tabular-nums">{preset.guests} guests</span>
+              <span className="font-mono tabular-nums">{formatCount(preset.guests)} guests</span>
             </span>
           </button>
         ))}
@@ -263,6 +251,7 @@ export default function EventForm({
                 id="budget"
                 name="budget"
                 type="number"
+                inputMode="numeric"
                 min="1000"
                 step="1"
                 value={values.budget}
@@ -292,6 +281,7 @@ export default function EventForm({
                 id="guests"
                 name="guests"
                 type="number"
+                inputMode="numeric"
                 min="1"
                 step="1"
                 value={values.guests}

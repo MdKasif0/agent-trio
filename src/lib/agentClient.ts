@@ -35,11 +35,15 @@ export const AGENT_URL = { value: "/api/agent" };
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
+    const onAbort = () => {
       clearTimeout(t);
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    });
+      reject(signal?.reason ?? new DOMException("Cancelled", "AbortError"));
+    };
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 
 async function post(

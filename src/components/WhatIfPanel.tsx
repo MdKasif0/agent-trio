@@ -1,10 +1,9 @@
 "use client";
 
 import { useId, useState } from "react";
+import { formatCount, formatMoney } from "@/lib/format";
 import type { EventInput } from "@/lib/types";
 
-const inr = (n: number, c: string) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(n);
 const sign = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : "±0");
 
 function Slider({
@@ -15,7 +14,8 @@ function Slider({
   value,
   onChange,
   display,
-  tone,
+  textTone,
+  bgTone,
   valueText,
 }: {
   id: string;
@@ -25,7 +25,8 @@ function Slider({
   value: number;
   onChange: (v: number) => void;
   display: string;
-  tone: string;
+  textTone: string;
+  bgTone: string;
   valueText: string;
 }) {
   const pct = ((value - min) / (max - min)) * 100;
@@ -36,14 +37,14 @@ function Slider({
         <label htmlFor={id} className="label">
           {label}
         </label>
-        <span className={`font-mono text-[12px] tabular-nums transition-colors ${value === 0 ? "text-ink-4" : tone}`}>{sign(value)}%</span>
+        <span className={`font-mono text-[12px] tabular-nums transition-colors ${value === 0 ? "text-ink-4" : textTone}`}>{sign(value)}%</span>
       </div>
       <p className="mt-1 font-mono text-[22px] font-medium tabular-nums tracking-[-0.01em] text-ink">{display}</p>
       <div className="relative mt-3 h-6">
         {/* track + fill from the zero point */}
         <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-sunken ring-1 ring-line ring-inset" />
         <div
-          className={`absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full transition-[left,width] duration-150 ${tone.replace("text-", "bg-")}`}
+          className={`absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full transition-[left,width] duration-150 ${bgTone}`}
           style={{ left: `${Math.min(pct, zero)}%`, width: `${Math.abs(pct - zero)}%` }}
         />
         <div className="absolute top-1/2 h-3 w-px -translate-y-1/2 bg-line-strong" style={{ left: `${zero}%` }} aria-hidden="true" />
@@ -121,9 +122,10 @@ export default function WhatIfPanel({
           max={30}
           value={budgetPct}
           onChange={setBudgetPct}
-          display={inr(budget, input.currency)}
-          tone="text-mm"
-          valueText={`${sign(budgetPct)} percent, ${inr(budget, input.currency)}`}
+          display={formatMoney(budget, input.currency)}
+          textTone="text-mm"
+          bgTone="bg-mm"
+          valueText={`${sign(budgetPct)} percent, ${formatMoney(budget, input.currency)}`}
         />
         <Slider
           id={`${id}-g`}
@@ -132,19 +134,20 @@ export default function WhatIfPanel({
           max={50}
           value={guestPct}
           onChange={setGuestPct}
-          display={`${guests.toLocaleString("en-IN")} guests`}
-          tone="text-wh"
+          display={`${formatCount(guests)} guests`}
+          textTone="text-wh"
+          bgTone="bg-wh"
           valueText={`${sign(guestPct)} percent, ${guests} guests`}
         />
       </div>
 
       <div className="mt-6 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-[13px] text-ink-3">
-          <span className="font-mono tabular-nums text-ink-2">{inr(perGuest, input.currency)}</span> per guest
+          <span className="font-mono tabular-nums text-ink-2">{formatMoney(perGuest, input.currency)}</span> per guest
           {!unchanged && (
             <span className="animate-enter">
               {" "}
-              (was <span className="font-mono tabular-nums">{inr(input.budget / input.guests, input.currency)}</span>)
+              (was <span className="font-mono tabular-nums">{formatMoney(input.budget / input.guests, input.currency)}</span>)
             </span>
           )}
         </p>

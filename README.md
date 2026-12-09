@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/logo.png" alt="Agent Trio logo" width="68" />
+<img src="public/logo.png" alt="Agent Trio logo" width="72" />
 
 # Agent Trio — AI Event Planner
 
@@ -9,10 +9,11 @@
 [![Live on Cloud Run](https://img.shields.io/badge/Live_Demo-Google_Cloud_Run-2450B8?style=flat-square&logo=googlecloud&logoColor=white)](https://agent-trio-42869542682.asia-south1.run.app)
 [![Mirror on Netlify](https://img.shields.io/badge/Mirror-Netlify-2D7A4E?style=flat-square&logo=netlify&logoColor=white)](https://agent-trio-planner.netlify.app)
 [![Model](https://img.shields.io/badge/Gemini-3.5_Flash--Lite-9A600C?style=flat-square&logo=googlegemini&logoColor=white)](https://aistudio.google.com/)
-[![Unit Tests](https://img.shields.io/badge/Tests-51_Passing-2D7A4E?style=flat-square)](src/lib/validators.test.ts)
+[![Unit Tests](https://img.shields.io/badge/Tests-55_Passing-2D7A4E?style=flat-square)](src/lib/validators.test.ts)
+[![Lint](https://img.shields.io/badge/ESLint-0_Warnings-2D7A4E?style=flat-square)](.github/workflows/ci.yml)
 [![Auto Deploy](https://img.shields.io/badge/CI%2FCD-Cloud_Run_Auto--Deploy-16140F?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 
-[Try Live Demo](https://agent-trio-42869542682.asia-south1.run.app) · [How It Works](#how-the-trio-works) · [Why 3 Agents Beat 1](#why-three-agents-beat-one) · [Prompts Used to Build](#the-following-prompts-used-to-build-agent-trio) · [Agent Prompts](#in-app-agent-system-prompts) · [Run Locally](#run-locally)
+[Try Live Demo](https://agent-trio-42869542682.asia-south1.run.app) · [How It Works](#how-the-trio-works) · [Debate Trace](#live-debate-trace-and-state-machine) · [Why 3 Agents Beat 1](#why-three-agents-beat-one) · [Prompts Used to Build](#the-following-prompts-used-to-build-agent-trio) · [Agent Prompts](#in-app-agent-system-prompts) · [Run Locally](#run-locally)
 
 <br />
 
@@ -24,7 +25,7 @@
 
 > **Mastermind** breaks your event brief into dependent steps, **Workhorse** builds the schedule, budget and checklist, and **Devil's Advocate** hunts for math errors and real-world risks — sending broken work back for up to 3 rounds until nothing critical remains.
 >
-> Code checks the arithmetic; AI checks the common sense; you watch every catch and every `before → after` fix live in the war room.
+> **Code checks the arithmetic; AI checks the common sense; you watch every catch and every `before → after` fix live in the war room.**
 
 ---
 
@@ -44,15 +45,32 @@
 
 ```mermaid
 flowchart TD
-    A[Event brief or Indian preset] --> B[Mastermind: 5-8 steps with dependencies & assumptions]
-    B --> C[Workhorse: draft sections in dependency waves, max 2 in parallel]
-    C --> R[Code rule checks: budget sums, time clashes, deadlines, essentials]
-    R --> E[Devil's Advocate: AI audit targeted at step ids, max 6 issues]
-    E -->|Critical / major issues: only affected steps| F[Workhorse Fix Mode: answer every issue id, log before → after]
+    A["Event Brief or Indian Preset"] --> B["Mastermind<br/>5-8 steps + dependsOn + assumptions"]
+    B --> C["Workhorse<br/>Draft sections in dependency waves (max 2 parallel)"]
+    C --> R["Code Rule Checks (validators.ts)<br/>Budget sums, overlaps, deadlines, essentials"]
+    R --> E["Devil's Advocate<br/>Practical AI audit targeted at stepId (max 6 issues)"]
+    E -->|"Critical or major issues<br/>(only affected sections)"| F["Workhorse Fix Mode<br/>Answer every issue id & log before → after"]
     F --> R
-    E -->|Approved, or round 3 of 3 done| S[Code safety net: proportionally scale budget if still over]
-    S --> G{Verified ✓ or Needs attention with open risks}
-    G -.->|What-if sliders: budget or guest change| B
+    E -->|"Approved, or Round 3 of 3 complete"| S["Code Safety Net (enforceBudget)<br/>Scale lines proportionally if still over"]
+    S --> G{"Zero critical issues &<br/>all rule checks pass?"}
+    G -->|Yes| V["Verified ✓"]
+    G -->|No| W["Needs Attention<br/>(remaining risks shown openly)"]
+    V -.->|"What-If sliders"| B
+    W -.->|"What-If sliders"| B
+
+    classDef mm fill:#1d2b45,stroke:#86a7f2,color:#eeece6
+    classDef wh fill:#3b2d14,stroke:#e3aa52,color:#eeece6
+    classDef da fill:#3b1a16,stroke:#f2806a,color:#eeece6
+    classDef code fill:#1b1b18,stroke:#bdb9af,color:#eeece6
+    classDef ok fill:#173023,stroke:#68c48f,color:#eeece6
+    classDef warn fill:#362511,stroke:#f2a94e,color:#eeece6
+
+    class B mm
+    class C,F wh
+    class E da
+    class A,R,S,G code
+    class V ok
+    class W warn
 ```
 
 ### Meet the agents
@@ -67,9 +85,70 @@ Up to **3 review rounds**. Only affected sections return to Workhorse. A plan ea
 
 ---
 
+## Live debate trace and state machine
+
+<details open>
+<summary><strong>Sequence Diagram — How the Trio argues and fixes across rounds</strong></summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Organiser
+    participant MM as Mastermind
+    participant WH as Workhorse
+    participant RC as Code Rules
+    participant DA as Devil's Advocate
+
+    U->>MM: Event brief (type, date, budget, guests, city)
+    MM-->>WH: 5-8 ordered steps + assumptions + dependsOn
+    par Dependency Wave (max 2 parallel)
+        WH-->>U: Stream Budget & Schedule artifacts
+    end
+    WH-->>U: Stream Checklist artifact
+
+    loop Up to 3 Review Rounds
+        RC->>RC: Check sums, overlaps, deadlines & essentials
+        RC->>DA: Forward full draft + rule findings (do not repeat)
+        DA-->>U: Stream Verdict + Issues (critical / major / minor)
+        alt Critical or major issues remain
+            Note over WH: Plain overspend fixed in code;<br/>other sections revised by Workhorse
+            WH-->>U: Stream before → after RevisionEntry diffs
+        else Approved
+            Note over U,DA: Verified ✓ — zero criticals & all rules pass
+        end
+    end
+```
+
+</details>
+
+<details>
+<summary><strong>State Machine — Verification & What-If lifecycle</strong></summary>
+
+```mermaid
+stateDiagram-v2
+    [*] --> Planning: Submit Event Brief
+    Planning --> WaveExecution: Mastermind returns steps
+    WaveExecution --> RuleChecks: Budget / Schedule / Checklist drafted
+    RuleChecks --> AIReview: Deterministic checks logged
+    AIReview --> TargetedFix: Blocking issues found (Round < 3)
+    TargetedFix --> RuleChecks: Full revised section applied
+    AIReview --> SafetyNet: Approved or Round 3 reached
+    SafetyNet --> Verified: Zero criticals & all rules pass
+    SafetyNet --> NeedsAttention: Remaining risks kept visible
+    Verified --> WhatIfReplan: Adjust Budget / Guests sliders
+    NeedsAttention --> WhatIfReplan: Adjust Budget / Guests sliders
+    WhatIfReplan --> TargetedFix: Mastermind patches affected sections
+```
+
+</details>
+
+---
+
 ## Why three agents beat one
 
 Real run from our tests — **10th Birthday Party in Mumbai**, adjusted via **What-If** from `₹15,000 / 30 guests` to **`₹10,500 / 36 guests`**:
+
+![What-If Audit Before vs After Chart](docs/charts/what-if-audit.svg)
 
 | Round | What Devil's Advocate caught | How Workhorse fixed it |
 |---|---|---|
@@ -79,7 +158,36 @@ Real run from our tests — **10th Birthday Party in Mumbai**, adjusted via **Wh
 | **Round 1** | **Minor (AI):** 5-minute transition buffers too short for 36 guests | Arrival, games, and cake-cutting slots shifted to add buffer |
 | **Round 2** | **Approved** — zero critical issues, every rule check passes | **Verified ✓** in 2 rounds: **6 issues caught, 6 fixed** |
 
-And for truly impossible briefs (**₹2,000 for 100 guests**), Agent Trio refuses to hallucinate: it flags *"only ₹20 per guest… raise the budget to ₹15,000, cut the guest list to ~13, or make it a potluck"* and marks the plan **Needs attention**.
+### Built-in Indian presets vs. feasibility floor
+
+![Built-In Indian Presets Per-Guest Spend vs 150 Floor](docs/charts/presets-scale.svg)
+
+```mermaid
+xychart-beta
+    title "Preset Scale — Per-Guest Spend (INR) vs. Guest Count"
+    x-axis ["College Fest (400)", "Workshop (60)", "Birthday (30)", "Wedding (250)"]
+    y-axis "Per-Guest Budget (INR)" 0 --> 3500
+    bar [375, 417, 500, 3200]
+    line [150, 150, 150, 150]
+```
+
+And for truly impossible briefs (**₹2,000 for 100 guests = ₹20/guest**), Agent Trio refuses to hallucinate: it flags *"only ₹20 per guest… raise the budget to ₹15,000, cut the guest list to ~13, or make it a potluck"* and marks the plan **Needs attention**.
+
+---
+
+## Hybrid verification & automated test suite
+
+![Two-Layer Verification Wall and 55 Vitest Tests](docs/charts/hybrid-checks.svg)
+
+```mermaid
+pie showData
+    title "55 Passing Unit Tests by Suite (Vitest)"
+    "validators.test.ts (Rule Checks)" : 30
+    "orchestrator.test.ts (Trio Loop)" : 11
+    "api/agent/route.test.ts (Gemini & Fallback)" : 6
+    "exportPlan.test.ts (ICS / MD / JSON)" : 4
+    "format.test.ts (Money & Date Utils)" : 4
+```
 
 ---
 
@@ -106,14 +214,37 @@ And for truly impossible briefs (**₹2,000 for 100 guests**), Agent Trio refuse
 
 ## The following prompts used to build Agent Trio
 
-Agent Trio was engineered inside a 4-hour hackathon sprint using a **multi-agent coding workflow**: one human builder directing a lead AI (**Claude Code**) that orchestrated two helper CLIs (**Antigravity CLI** and **GitHub Copilot CLI**) **in parallel** with strict non-overlapping file ownership, followed by **Antigravity IDE** for brand assets and automated Google Cloud Run CI/CD.
+Agent Trio was engineered inside a 4-hour hackathon sprint using a **multi-agent coding workflow**: one human builder directing a lead AI (**Claude Code**) that orchestrated two helper CLIs (**Antigravity CLI** and **GitHub Copilot CLI**) **in parallel** with strict non-overlapping file ownership, followed by **Antigravity IDE** for brand assets, code quality refactoring, and automated Google Cloud Run CI/CD.
+
+![Multi-Agent Build Topology and Repository Metrics](docs/charts/build-velocity.svg)
 
 ```mermaid
 flowchart LR
-    U[Human Builder<br/>19+ Milestone Prompts] --> CC[Claude Code · Claude Opus<br/>Lead Architect, Loop, API, Reviews]
-    CC -->|Parallel Briefs<br/>Non-overlapping files| AGY[Antigravity CLI · Gemini 4 Hydrogen XHigh<br/>Plan Views, Donut, War Room, Restyle]
-    CC -->|Parallel Briefs<br/>Non-overlapping files| COP[GitHub Copilot CLI · Copilot Fusion<br/>Form, Validators, Tests, Exporters, CI]
-    U --> AGY_IDE[Antigravity IDE · Gemini 4 Hydrogen XHigh<br/>Logo, OG Image, WIF Auto-Deploy, README]
+    U["Human Builder<br/>19+ Milestone Prompts"] --> CC["Claude Code · Claude Opus<br/>Lead Architect, Loop, API, Reviews"]
+    CC -->|"Parallel Briefs<br/>Non-overlapping files"| AGY["Antigravity CLI · Gemini 4 Hydrogen XHigh<br/>Plan Views, Donut, War Room, Restyle"]
+    CC -->|"Parallel Briefs<br/>Non-overlapping files"| COP["GitHub Copilot CLI · Copilot Fusion<br/>Form, Validators, Tests, Exporters, CI"]
+    U --> AGY_IDE["Antigravity IDE · Gemini 4 Hydrogen XHigh<br/>Logo, OG Image, WIF Auto-Deploy, Quality, README"]
+
+    classDef user fill:#1b1b18,stroke:#bdb9af,color:#eeece6
+    classDef cc fill:#1d2b45,stroke:#86a7f2,color:#eeece6
+    classDef agy fill:#3b2d14,stroke:#e3aa52,color:#eeece6
+    classDef cop fill:#173023,stroke:#68c48f,color:#eeece6
+
+    class U user
+    class CC cc
+    class AGY,AGY_IDE agy
+    class COP cop
+```
+
+```mermaid
+pie showData
+    title "Hackathon Judging Rubric Targeted by the Prompts (100 pts)"
+    "Creativity" : 20
+    "Problem Solving" : 20
+    "Output Quality" : 20
+    "Prompt Clarity" : 15
+    "Accuracy" : 15
+    "Presentation (README)" : 10
 ```
 
 > **Full verbatim archive:** Every single prompt and helper brief is preserved word-for-word in **[`PROMPTS.md`](PROMPTS.md)** (639 lines) and [`prompts/build/`](prompts/build/).
@@ -137,7 +268,7 @@ flowchart LR
 | **6. Hardening & Audit** | Step 11 | *"run lint, typecheck, tests and the build… run each preset 2 times and an edge case (tiny budget ₹2,000 with 100 guests)… grep repo & git history for secrets"* | Feasibility check (`< ₹150/guest`), `scripts/e2e.ts`, secret scan across git history, Netlify mirror deploy, `LINKEDIN_POST.md`. |
 | **7. Paper & Ink UI** | Step 13 | *"use anthropic design skill to make the app ui/ux like a million dollar startup website. do not use purple or any ai slop colours. add light theme too. keep detailing for every small interactions"* | Authored [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) + token system in [`globals.css`](src/app/globals.css); ran `H11` (Antigravity) & `H12` (Copilot) restyles in parallel. |
 | **8. Scale & Cloud** | Steps 14–19 | *"its using a lot of api request. optimise it"* → *"host it on google cloud"* → *"instead of using groq api use google ai studio api. use this model in that: Gemini 3.5 Flash Lite"* | Request cache, model fallback chain, multi-stage [`Dockerfile`](Dockerfile), Cloud Run deploy (`asia-south1`), Gemini 3.5 Flash-Lite migration. |
-| **9. Brand & Auto-Deploy** | Post-Step 19 | *"add this images as the logo and opengraph image for agent trio"* → *"set up automatic deployment on push"* → *"make a section in readme.md like the following prompts used to build agent trio"* | Extracted transparent squircle logo/icons, added OG/Twitter social metadata, configured keyless WIF GitHub Actions → Cloud Run auto-deploy, updated `README.md`. |
+| **9. Brand, CI/CD & Polish** | Post-Step 19 | *"add this images as the logo and opengraph image for agent trio"* → *"set up automatic deployment on push"* → *"increase the quality of my code"* | Extracted transparent squircle logo/icons, added OG/Twitter social metadata, configured keyless WIF GitHub Actions → Cloud Run auto-deploy, centralized [`format.ts`](src/lib/format.ts) & cleared all ESLint warnings, added visual charts to `README.md`. |
 
 ### Expandable full prompts (click to inspect)
 
@@ -220,7 +351,7 @@ Every agent prompt lives in [`src/lib/prompts.ts`](src/lib/prompts.ts) and is do
 
 - **Framework:** Next.js 16 (App Router, Cache Components & Partial Prefetching) + React 19 + TypeScript + Tailwind CSS v4
 - **AI Layer:** Google AI Studio — Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) via `generateContent` JSON mode with per-role thinking levels (`low` / `minimal`) and optional `FALLBACK_MODELS` (including Groq via `groq-sdk`)
-- **Validation & Testing:** Zod v4 request/output schemas + Vitest (**51 tests** across 4 test suites) + `tsx` smoke & E2E runners
+- **Validation & Testing:** Zod v4 request/output schemas + Vitest (**55 tests** across 5 test suites) + `tsx` smoke & E2E runners
 - **Hosting & CI/CD:** Google Cloud Run (`asia-south1`, standalone Docker container, scales to zero, max 3 instances) with keyless GitHub Actions auto-deploy via Workload Identity Federation ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), plus Netlify mirror
 
 <details>
@@ -232,6 +363,7 @@ Every agent prompt lives in [`src/lib/prompts.ts`](src/lib/prompts.ts) and is do
 ├── PROMPTS.md                   # Complete verbatim build prompt log (Builder → Claude Code → Helpers)
 ├── docs/
 │   ├── DESIGN_SYSTEM.md         # "Paper & Ink" color tokens, typography & motion specification
+│   ├── charts/                  # Editorial SVG charts (what-if-audit, presets-scale, hybrid-checks, build-velocity)
 │   └── screenshots/             # Live app screenshots (hero, war-room, risks-fixes, budget)
 ├── prompts/
 │   ├── agents.md                # Documented system prompts, JSON schemas & deterministic rule list
@@ -258,6 +390,7 @@ Every agent prompt lives in [`src/lib/prompts.ts`](src/lib/prompts.ts) and is do
     └── lib/
         ├── agentClient.ts       # Client helper with Zod validation & retry-with-error feedback
         ├── exportPlan.ts        # Markdown, iCalendar (.ics) & JSON exporters
+        ├── format.ts            # Shared cached INR currency, count, percent & local date helpers
         ├── llm.ts               # Gemini 3.5 Flash-Lite + optional fallback chain & rate-limit tracking
         ├── orchestrator.ts      # Dependency-wave execution, 3-round review loop & code safety net
         ├── presets.ts           # 4 Indian event presets
@@ -279,8 +412,8 @@ npm run dev                  # Open http://localhost:3000
 ```
 
 ```bash
-npm run lint                 # ESLint check
-npm test                     # Run all 51 Vitest unit tests
+npm run lint                 # ESLint check (0 errors, 0 warnings)
+npm test                     # Run all 55 Vitest unit tests
 npm run build                # Production Next.js build
 npm run smoke                # Mastermind -> Workhorse -> Devil's Advocate live check (needs dev server)
 npm run e2e                  # All presets x2 + edge cases end-to-end (needs dev server)

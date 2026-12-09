@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { pad2 } from "@/lib/format";
 import type {
   AgentEvent,
   AgentName,
@@ -163,9 +164,8 @@ function formatTimestamp(ts: number): { label: string; iso?: string } {
   if (Number.isNaN(date.getTime())) {
     return { label: "--:--:--" };
   }
-  const pad = (n: number) => String(n).padStart(2, "0");
   return {
-    label: `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`,
+    label: `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`,
     iso: date.toISOString(),
   };
 }
@@ -286,6 +286,114 @@ function renderKindDetails(event: AgentEvent) {
   return null;
 }
 
+function AgentStatusCards({
+  running,
+  activeAgent,
+}: {
+  running: boolean;
+  activeAgent?: AgentName;
+}) {
+  return (
+    <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      {TRIO_CARDS.map((agent, index) => {
+        const isWorking = running && activeAgent === agent.id;
+        return (
+          <article
+            key={agent.id}
+            className={`card animate-enter rounded-2xl border p-2.5 text-center transition-[transform,border-color,box-shadow] duration-200 sm:p-3 ${
+              isWorking ? `${agent.activeCardClass} -translate-y-px shadow-pop` : "border-line"
+            }`}
+            style={{ animationDelay: `${index * 35}ms` }}
+          >
+            <div className="flex flex-col items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold ${agent.avatarClass}`}
+              >
+                {agent.initials}
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-[13px] font-semibold leading-snug text-ink">{agent.name}</h3>
+                {agent.role ? <p className="text-[12px] text-ink-3">{agent.role}</p> : null}
+              </div>
+              <span role="status" className="inline-flex items-center gap-1.5 text-[11px]">
+                {isWorking ? (
+                  <>
+                    <span aria-hidden="true" className={`live-dot ${agent.dotClass}`} />
+                    <span className="text-ink-3">working</span>
+                  </>
+                ) : (
+                  <span className="text-ink-4">idle</span>
+                )}
+              </span>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function RoundDivider({ event, index }: { event: AgentEvent; index: number }) {
+  const info = isRoundInfo(event.data) ? event.data : null;
+  const label = info
+    ? info.phase === "verified"
+      ? "Verified ✓"
+      : info.phase === "done_with_risks"
+        ? "Finished with open risks"
+        : `Review round ${info.round} of ${info.maxRounds}`
+    : event.text || "Review round";
+  const statusClass =
+    info?.phase === "verified"
+      ? "text-ok"
+      : info?.phase === "done_with_risks"
+        ? "text-warn"
+        : "text-ink-3";
+
+  return (
+    <div
+      className="flex animate-enter items-center gap-3 py-1"
+      style={{ animationDelay: `${Math.min(index, 7) * 35}ms` }}
+    >
+      <div className="h-px flex-1 bg-line" aria-hidden="true" />
+      <span className={`eyebrow shrink-0 ${statusClass}`}>{label}</span>
+      <div className="h-px flex-1 bg-line" aria-hidden="true" />
+    </div>
+  );
+}
+
+function FeedEventCard({ event, index }: { event: AgentEvent; index: number }) {
+  const meta = AGENT_META[event.agent] ?? AGENT_META.system;
+  const time = formatTimestamp(event.ts);
+  const isError = event.kind === "error";
+  const showEventText = event.kind !== "artifact" && Boolean(event.text);
+
+  return (
+    <article
+      className={`animate-enter border-l-2 py-1 pl-3 sm:pl-4 ${
+        isError ? "border-bad bg-bad-soft px-3" : meta.accentBorder
+      }`}
+      style={{ animationDelay: `${Math.min(index, 7) * 35}ms` }}
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <h4 className={`text-[14px] font-semibold ${isError ? "text-bad" : meta.accentText}`}>
+          {meta.name}
+        </h4>
+        <time className="font-mono text-[12px] tabular-nums text-ink-4" dateTime={time.iso}>
+          {time.label}
+        </time>
+      </div>
+
+      {showEventText ? (
+        <p className={`mt-1 whitespace-pre-wrap text-[14px] leading-relaxed ${isError ? "text-bad" : "text-ink"}`}>
+          {event.text}
+        </p>
+      ) : null}
+      {renderKindDetails(event)}
+    </article>
+  );
+}
+
 /** Live war-room feed showing trio agent status cards and streaming event rows. */
 export default function AgentFeed({
   events,
@@ -319,45 +427,7 @@ export default function AgentFeed({
 
   return (
     <section aria-label="Agent Trio war room" className="space-y-4">
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {TRIO_CARDS.map((agent, index) => {
-          const isWorking = running && latestEvent?.agent === agent.id;
-          return (
-            <article
-              key={agent.id}
-              className={`card animate-enter rounded-2xl border p-2.5 text-center transition-[transform,border-color,box-shadow] duration-200 sm:p-3 ${
-                isWorking
-                  ? `${agent.activeCardClass} -translate-y-px shadow-pop`
-                  : "border-line"
-              }`}
-              style={{ animationDelay: `${index * 35}ms` }}
-            >
-              <div className="flex flex-col items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold ${agent.avatarClass}`}
-                >
-                  {agent.initials}
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-[13px] font-semibold leading-snug text-ink">{agent.name}</h3>
-                  {agent.role ? <p className="text-[12px] text-ink-3">{agent.role}</p> : null}
-                </div>
-                <span role="status" className="inline-flex items-center gap-1.5 text-[11px]">
-                  {isWorking ? (
-                    <>
-                      <span aria-hidden="true" className={`live-dot ${agent.dotClass}`} />
-                      <span className="text-ink-3">working</span>
-                    </>
-                  ) : (
-                    <span className="text-ink-4">idle</span>
-                  )}
-                </span>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+      <AgentStatusCards running={running} activeAgent={latestEvent?.agent} />
 
       <div className="card p-4 sm:p-5">
         <div
@@ -371,72 +441,13 @@ export default function AgentFeed({
             <p className="py-8 text-center text-[14px] text-ink-3">No agent activity yet.</p>
           ) : null}
 
-          {chronologicalEvents.map((event, index) => {
-            if (event.kind === "round") {
-              const info = isRoundInfo(event.data) ? event.data : null;
-              const label = info
-                ? info.phase === "verified"
-                  ? "Verified ✓"
-                  : info.phase === "done_with_risks"
-                    ? "Finished with open risks"
-                    : `Review round ${info.round} of ${info.maxRounds}`
-                : event.text || "Review round";
-              const statusClass =
-                info?.phase === "verified"
-                  ? "text-ok"
-                  : info?.phase === "done_with_risks"
-                    ? "text-warn"
-                    : "text-ink-3";
-              return (
-                <div
-                  key={event.id}
-                  className="flex animate-enter items-center gap-3 py-1"
-                  style={{ animationDelay: `${Math.min(index, 7) * 35}ms` }}
-                >
-                  <div className="h-px flex-1 bg-line" aria-hidden="true" />
-                  <span className={`eyebrow shrink-0 ${statusClass}`}>{label}</span>
-                  <div className="h-px flex-1 bg-line" aria-hidden="true" />
-                </div>
-              );
-            }
-
-            const meta = AGENT_META[event.agent] ?? AGENT_META.system;
-            const time = formatTimestamp(event.ts);
-            const isError = event.kind === "error";
-            const showEventText = event.kind !== "artifact" && Boolean(event.text);
-            return (
-              <article
-                key={event.id}
-                className={`animate-enter border-l-2 py-1 pl-3 sm:pl-4 ${
-                  isError ? "border-bad bg-bad-soft px-3" : meta.accentBorder
-                }`}
-                style={{ animationDelay: `${Math.min(index, 7) * 35}ms` }}
-              >
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <h4 className={`text-[14px] font-semibold ${isError ? "text-bad" : meta.accentText}`}>
-                    {meta.name}
-                  </h4>
-                  <time
-                    className="font-mono text-[12px] tabular-nums text-ink-4"
-                    dateTime={time.iso}
-                  >
-                    {time.label}
-                  </time>
-                </div>
-
-                {showEventText ? (
-                  <p
-                    className={`mt-1 whitespace-pre-wrap text-[14px] leading-relaxed ${
-                      isError ? "text-bad" : "text-ink"
-                    }`}
-                  >
-                    {event.text}
-                  </p>
-                ) : null}
-                {renderKindDetails(event)}
-              </article>
-            );
-          })}
+          {chronologicalEvents.map((event, index) =>
+            event.kind === "round" ? (
+              <RoundDivider key={event.id} event={event} index={index} />
+            ) : (
+              <FeedEventCard key={event.id} event={event} index={index} />
+            ),
+          )}
 
           {running ? (
             <div className="flex items-center gap-2 pt-1 text-[13px] text-ink-3" role="status">

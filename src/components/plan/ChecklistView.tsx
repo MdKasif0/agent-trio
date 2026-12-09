@@ -59,6 +59,88 @@ function compareChecklistItems(a: ChecklistItem, b: ChecklistItem): number {
   return a.task.localeCompare(b.task);
 }
 
+function ChecklistRow({
+  item,
+  checkboxId,
+  isDone,
+  onToggle,
+}: {
+  item: ChecklistItem;
+  checkboxId: string;
+  isDone: boolean;
+  onToggle: (id: string) => void;
+}) {
+  const priorityStyle = PRIORITY_STYLES[item.priority];
+  const category = item.category.trim() || "General";
+
+  return (
+    <li className="py-3 first:pt-1 last:pb-0">
+      <div className="-mx-2.5 flex items-start gap-3 rounded-xl px-2.5 py-1 transition-colors duration-150 hover:bg-raised">
+        <div className="relative mt-0.5 h-5 w-5 shrink-0">
+          <input
+            id={checkboxId}
+            type="checkbox"
+            checked={isDone}
+            onChange={() => onToggle(item.id)}
+            className="peer absolute -inset-2 z-10 cursor-pointer opacity-0"
+          />
+          <span
+            aria-hidden="true"
+            className={`flex h-full w-full items-center justify-center rounded-full border transition-[background-color,border-color,transform] duration-200 ease-out peer-active:scale-[0.94] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring ${
+              isDone
+                ? "border-ok bg-ok"
+                : "border-line-strong bg-surface peer-hover:border-ink-3"
+            }`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2.2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={`h-3 w-3 text-on-inverse transition-opacity duration-150 ${
+                isDone ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              <path
+                d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                strokeDasharray={16}
+                strokeDashoffset={isDone ? 0 : 17}
+                className="transition-[stroke-dashoffset] duration-200 ease-out"
+              />
+            </svg>
+          </span>
+        </div>
+
+        <label
+          htmlFor={checkboxId}
+          className="flex min-h-[28px] flex-1 cursor-pointer flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span
+            className={`text-[15px] font-medium leading-snug line-through decoration-[1.5px] transition-[color,text-decoration-color] duration-200 ease-out ${
+              isDone
+                ? "text-ink-3 decoration-ink-3"
+                : "text-ink decoration-transparent"
+            }`}
+          >
+            {item.task}
+          </span>
+
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="chip chip-neutral">{category}</span>
+            <span className="chip chip-neutral font-mono tabular-nums">
+              {formatDueLabel(item.dueDaysBefore, item.dueDate)}
+            </span>
+            {item.owner ? <span className="chip chip-neutral">{item.owner}</span> : null}
+            <span className={priorityStyle.className}>{priorityStyle.label}</span>
+          </span>
+        </label>
+      </div>
+    </li>
+  );
+}
+
 /** Interactive checklist grouped by time bucket and sorted earliest-work-first with progress tracking. */
 export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
   const [doneIds, setDoneIds] = useState<Set<string>>(() => new Set());
@@ -257,89 +339,15 @@ export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
                   </div>
 
                   <ul className="mt-3 divide-y divide-line">
-                    {group.items.map((item, index) => {
-                      const isDone = doneIds.has(item.id);
-                      const checkboxId = `${baseId}-${item.id}-${index}`;
-                      const priorityStyle = PRIORITY_STYLES[item.priority];
-                      const category = item.category.trim() || "General";
-
-                      return (
-                        <li
-                          key={`${item.id}-${index}`}
-                          className="py-3 first:pt-1 last:pb-0"
-                        >
-                          <div className="-mx-2.5 flex items-start gap-3 rounded-xl px-2.5 py-1 transition-colors duration-150 hover:bg-raised">
-                            <div className="relative mt-0.5 h-5 w-5 shrink-0">
-                              <input
-                                id={checkboxId}
-                                type="checkbox"
-                                checked={isDone}
-                                onChange={() => toggleItem(item.id)}
-                                className="peer absolute -inset-2 z-10 cursor-pointer opacity-0"
-                              />
-                              <span
-                                aria-hidden="true"
-                                className={`flex h-full w-full items-center justify-center rounded-full border transition-[background-color,border-color,transform] duration-200 ease-out peer-active:scale-[0.94] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring ${
-                                  isDone
-                                    ? "border-ok bg-ok"
-                                    : "border-line-strong bg-surface peer-hover:border-ink-3"
-                                }`}
-                              >
-                                <svg
-                                  viewBox="0 0 16 16"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth={2.2}
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  className={`h-3 w-3 text-on-inverse transition-opacity duration-150 ${
-                                    isDone ? "opacity-100" : "opacity-0"
-                                  }`}
-                                >
-                                  <path
-                                    d="M3.5 8.5 6.5 11.5 12.5 4.5"
-                                    strokeDasharray={16}
-                                    strokeDashoffset={isDone ? 0 : 17}
-                                    className="transition-[stroke-dashoffset] duration-200 ease-out"
-                                  />
-                                </svg>
-                              </span>
-                            </div>
-
-                            <label
-                              htmlFor={checkboxId}
-                              className="flex min-h-[28px] flex-1 cursor-pointer flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
-                            >
-                              <span
-                                className={`text-[15px] font-medium leading-snug line-through decoration-[1.5px] transition-[color,text-decoration-color] duration-200 ease-out ${
-                                  isDone
-                                    ? "text-ink-3 decoration-ink-3"
-                                    : "text-ink decoration-transparent"
-                                }`}
-                              >
-                                {item.task}
-                              </span>
-
-                              <span className="flex flex-wrap items-center gap-1.5">
-                                <span className="chip chip-neutral">{category}</span>
-
-                                <span className="chip chip-neutral font-mono tabular-nums">
-                                  {formatDueLabel(item.dueDaysBefore, item.dueDate)}
-                                </span>
-
-                                {item.owner ? (
-                                  <span className="chip chip-neutral">{item.owner}</span>
-                                ) : null}
-
-                                <span className={priorityStyle.className}>
-                                  {priorityStyle.label}
-                                </span>
-                              </span>
-                            </label>
-                          </div>
-                        </li>
-                      );
-                    })}
+                    {group.items.map((item, index) => (
+                      <ChecklistRow
+                        key={`${item.id}-${index}`}
+                        item={item}
+                        checkboxId={`${baseId}-${item.id}-${index}`}
+                        isDone={doneIds.has(item.id)}
+                        onToggle={toggleItem}
+                      />
+                    ))}
                   </ul>
                 </div>
               );

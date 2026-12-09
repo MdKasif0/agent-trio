@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 315" width="880" height="315" role="img" aria-labelledby="title desc">
+  <title id="title">Built-In Indian Presets: Per-Guest Budget vs. Feasibility Floor</title>
+  <desc>Bar chart comparing the four built-in presets in presets.ts (College fest at 375 INR/guest, Workshop at 417 INR/guest, Birthday party at 500 INR/guest, and Wedding reception at 3,200 INR/guest) against the 150 INR/guest feasibility floor in validators.ts.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect width="880" height="315" rx="16" fill="#151513" stroke="#2A2924" stroke-width="1.5"/>
+
+  <text x="32" y="38" class="sans" font-size="11" font-weight="700" letter-spacing="1.4" fill="#8D897F">BUILT-IN INDIAN PRESETS · src/lib/presets.ts</text>
+  <text x="32" y="65" class="sans" font-size="20" font-weight="700" fill="#EEECE6">Per-Guest Spend vs. ₹150 Feasibility Floor</text>
+
+  <!-- Floor callout pill -->
+  <rect x="556" y="24" width="292" height="28" rx="8" fill="#3B1A16" stroke="#F2806A" stroke-opacity="0.45"/>
+  <circle cx="570" cy="38" r="4" fill="#F2806A"/>
+  <text x="580" y="42" class="mono" font-size="11.5" font-weight="600" fill="#F2806A">&lt; ₹150/guest = Critical (unfixable)</text>
+
+  <!-- Scale: 0 to 3500 INR/guest across x=268..723 (width = 455px => 0.13 px/INR) -->
+  <g stroke="#2A2924" stroke-width="1" stroke-dasharray="3 4">
+    <line x1="268" y1="92" x2="268" y2="258"/>
+    <line x1="398" y1="92" x2="398" y2="258"/>
+    <line x1="528" y1="92" x2="528" y2="258"/>
+    <line x1="658" y1="92" x2="658" y2="258"/>
+  </g>
+  <g class="mono" font-size="11" fill="#8D897F" text-anchor="middle">
+    <text x="268" y="275">₹0</text>
+    <text x="398" y="275">₹1,000</text>
+    <text x="528" y="275">₹2,000</text>
+    <text x="658" y="275">₹3,000</text>
+  </g>
+
+  <!-- 150 INR floor line: x = 268 + 150 * 0.13 = 287.5 -->
+  <line x1="288" y1="88" x2="288" y2="260" stroke="#F2806A" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="294" y="98" class="mono" font-size="10.5" font-weight="700" fill="#F2806A">₹150 floor</text>
+
+  <!-- Row 1: College fest (Pune · 400 guests · ₹1,50,000 -> ₹375/guest => 49px) -->
+  <text x="32" y="123" class="sans" font-size="13.5" font-weight="600" fill="#EEECE6">College fest</text>
+  <text x="32" y="138" class="mono" font-size="11" fill="#8D897F">Pune · 400 guests · ₹1,50,000</text>
+  <rect x="268" y="113" width="49" height="20" rx="5" fill="#86A7F2"/>
+  <text x="325" y="127" class="mono" font-size="12" font-weight="700" fill="#86A7F2">₹375 / guest (T-30)</text>
+
+  <!-- Row 2: Workshop (Bengaluru · 60 guests · ₹25,000 -> ₹417/guest => 54px) -->
+  <text x="32" y="163" class="sans" font-size="13.5" font-weight="600" fill="#EEECE6">Workshop</text>
+  <text x="32" y="178" class="mono" font-size="11" fill="#8D897F">Bengaluru · 60 guests · ₹25,000</text>
+  <rect x="268" y="153" width="54" height="20" rx="5" fill="#E3AA52"/>
+  <text x="330" y="167" class="mono" font-size="12" font-weight="700" fill="#E3AA52">₹417 / guest (T-14)</text>
+
+  <!-- Row 3: Birthday party (Mumbai · 30 guests · ₹15,000 -> ₹500/guest => 65px) -->
+  <text x="32" y="203" class="sans" font-size="13.5" font-weight="600" fill="#EEECE6">Birthday party</text>
+  <text x="32" y="218" class="mono" font-size="11" fill="#8D897F">Mumbai · 30 guests · ₹15,000</text>
+  <rect x="268" y="193" width="65" height="20" rx="5" fill="#68C48F"/>
+  <text x="341" y="207" class="mono" font-size="12" font-weight="700" fill="#68C48F">₹500 / guest (T-10)</text>
+
+  <!-- Row 4: Wedding reception (Hyderabad · 250 guests · ₹8,00,000 -> ₹3,200/guest => 416px) -->
+  <text x="32" y="243" class="sans" font-size="13.5" font-weight="600" fill="#EEECE6">Wedding reception</text>
+  <text x="32" y="258" class="mono" font-size="11" fill="#8D897F">Hyderabad · 250 guests · ₹8,00,000</text>
+  <rect x="268" y="233" width="416" height="20" rx="5" fill="#BDB9AF"/>
+  <text x="692" y="247" class="mono" font-size="12" font-weight="700" fill="#EEECE6">₹3,200 / guest (T-45)</text>
+
+  <text x="32" y="298" class="sans" font-size="12" fill="#8D897F">Impossible briefs (e.g. ₹2,000 / 100 guests = ₹20/guest) are flagged immediately instead of hallucinating unrealistic plans.</text>
+</svg>

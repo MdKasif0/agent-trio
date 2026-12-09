@@ -1,7 +1,5 @@
+import { formatMoney as money } from "@/lib/format";
 import type { FinalResult } from "@/lib/types";
-
-const money = (n: number, c: string) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(n);
 
 /** A plain, compact version of the plan that only appears when printing / saving as PDF. */
 export default function PrintPlan({ result }: { result: FinalResult }) {

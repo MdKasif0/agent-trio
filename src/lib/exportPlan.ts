@@ -1,7 +1,7 @@
+import { formatMoney } from "./format";
 import type { FinalResult, ScheduleItem } from "./types";
 
-const money = (n: number, c: string) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(n);
+const money = formatMoney;
 
 /** Plain Markdown version of the final plan, for copy/paste into docs or WhatsApp. */
 export function planToMarkdown(r: FinalResult): string {
