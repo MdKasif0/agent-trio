@@ -263,6 +263,34 @@ its using a lot of api request. optimise it
 
 ---
 
+### Step 16 — Questions about splitting API keys
+**Purpose:** ask whether separate APIs or keys per agent would avoid the rate limits.
+
+````text
+what if i use different api for each agent? will it work?
+````
+
+````text
+Several Groq keys from different  account?
+````
+
+**How it was applied:** answered, no code change. Keys in one Groq account share its limits; keys from several accounts would work technically, but Groq's Acceptable Use Policy forbids exceeding rate limits "by registering multiple accounts", so the lead AI advised against it. Different providers per agent, or Groq Dev Tier, were offered instead.
+
+---
+
+### Step 17 — Host on Google Cloud
+**Purpose:** deploy on Google Cloud for the judges' bonus points.
+
+````text
+judges told there is extra 5 points if i host it on google cloud. so host it on google cloud
+````
+
+Follow-ups during the deploy, verbatim: "Signed in", "i will login with another google account, send the login", "Signed in", "use the free credits on google cloud", "Trial activated", "which command?".
+
+**How it was applied:** added a multi-stage `Dockerfile` (Next standalone server, port 8080, non-root), `.dockerignore`/`.gcloudignore`, installed the gcloud CLI, and deployed with `gcloud run deploy --source .` to Cloud Run in asia-south1 on the user's free-trial project (max 3 instances, scales to zero). The user signed in to Google and activated the free trial themselves, and set `GROQ_API_KEY` on the service with a command that reads it from `.env.local`, so the lead AI never handled the key. Cloud Run is now the primary live link; Netlify stays as a mirror.
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).

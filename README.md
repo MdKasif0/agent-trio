@@ -1,6 +1,6 @@
 # Agent Trio — AI Event Planner
 
-**Live demo: [agent-trio-planner.netlify.app](https://agent-trio-planner.netlify.app)** · Repo: [github.com/MdKasif0/agent-trio](https://github.com/MdKasif0/agent-trio)
+**Live demo (Google Cloud Run): [agent-trio-42869542682.asia-south1.run.app](https://agent-trio-42869542682.asia-south1.run.app)** · Mirror: [agent-trio-planner.netlify.app](https://agent-trio-planner.netlify.app) · Repo: [github.com/MdKasif0/agent-trio](https://github.com/MdKasif0/agent-trio)
 
 > **Three AI agents plan your event — and argue until it's right.**
 > Mastermind breaks your event into steps, Workhorse builds the schedule, budget and checklist, and Devil's Advocate hunts for what will go wrong and sends it back.
@@ -73,7 +73,8 @@ Impossible briefs are handled honestly: **₹2,000 for 100 guests** is flagged u
 - **Groq** via `groq-sdk` — per-agent models (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`), JSON mode, 25 s timeout
 - **Zod** for request validation and agent-output validation (with an automatic retry that feeds the error back)
 - **Vitest** (42 tests: rule checks, exporters, the review loop with a mocked API), `tsx` smoke + end-to-end scripts
-- **GitHub Actions** CI (lint, test, build) · **Netlify** hosting
+- **Google Cloud Run** (asia-south1, Mumbai) from the repo's `Dockerfile` — Next.js standalone server built by Cloud Build, scales to zero, max 3 instances; the Groq key is a runtime env var, never in the image
+- **GitHub Actions** CI (lint, test, build) · **Netlify** mirror
 
 The orchestrator runs in the browser; each agent call is one short, whitelisted `POST /api/agent` request, so no serverless function runs longer than a single model call.
 
@@ -90,6 +91,16 @@ npm test          # unit tests
 npm run smoke     # Mastermind -> one Workhorse step -> Devil's Advocate (needs npm run dev)
 npm run e2e       # every preset x2 + edge cases through the real loop (needs npm run dev)
 ```
+
+
+## Deploy to Google Cloud Run
+
+```bash
+gcloud run deploy agent-trio --source . --region asia-south1 --allow-unauthenticated --max-instances 3
+gcloud run services update agent-trio --region asia-south1 --update-env-vars "GROQ_API_KEY=$(grep '^GROQ_API_KEY=' .env.local | cut -d= -f2-)"
+```
+
+Cloud Build builds the `Dockerfile` (Next.js `output: "standalone"`, enabled by `NEXT_STANDALONE=1` inside the image only), and the key is added to the service afterwards so it never enters the image or the repo.
 
 ## Environment variables
 

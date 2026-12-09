@@ -11,7 +11,7 @@ What makes it different:
 
 Built in one morning with Claude Code leading Antigravity CLI and GitHub Copilot CLI in parallel, on Groq.
 
-🔗 Try it: https://agent-trio-planner.netlify.app
+🔗 Try it (on Google Cloud Run): https://agent-trio-42869542682.asia-south1.run.app
 💻 Code + every prompt: https://github.com/MdKasif0/agent-trio
 
 #PromptWars #Hack2skill #BuildWithAI
