@@ -1,0 +1,9 @@
+node_modules
+.next
+.netlify
+.git
+.agents
+.env*
+!.env.example
+docs/screenshots
+*.log
