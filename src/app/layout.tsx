@@ -61,7 +61,7 @@ const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("agent-trio:the
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="en-IN"
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} h-full antialiased`}
     >
@@ -69,6 +69,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="relative flex min-h-full flex-col bg-canvas text-ink">
+        <a href="#main" className="skip-link">
+          Skip to main content
+        </a>
         <div className="paper-grain" aria-hidden="true" />
         <div className="relative z-[1] flex min-h-full flex-1 flex-col">{children}</div>
         <PremiumCursor />

@@ -240,7 +240,7 @@ function renderKindDetails(event: AgentEvent) {
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[14px]">
           <span className="text-ink-3 line-through">{fix.before}</span>
-          <span aria-hidden="true" className="font-mono text-ink-4">→</span>
+          <span aria-hidden="true" className="font-mono text-ink-3">→</span>
           <span className="font-medium text-ok">{fix.after}</span>
         </div>
         {note ? <p className="text-[13px] text-ink-3">{note}</p> : null}
@@ -325,7 +325,7 @@ function AgentStatusCards({
                     <span className="text-ink-3">working</span>
                   </>
                 ) : (
-                  <span className="text-ink-4">idle</span>
+                  <span className="text-ink-3">idle</span>
                 )}
               </span>
             </div>
@@ -381,7 +381,7 @@ function FeedEventCard({ event, index }: { event: AgentEvent; index: number }) {
         <h4 className={`text-[14px] font-semibold ${isError ? "text-bad" : meta.accentText}`}>
           {meta.name}
         </h4>
-        <time className="font-mono text-[12px] tabular-nums text-ink-4" dateTime={time.iso}>
+        <time className="font-mono text-[12px] tabular-nums text-ink-3" dateTime={time.iso}>
           {time.label}
         </time>
       </div>

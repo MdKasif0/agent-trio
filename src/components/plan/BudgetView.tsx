@@ -590,7 +590,7 @@ export default function BudgetView({
                         <PercentBarCell percent={line.percent} mounted={mounted} barClassName={color.bar} />
                       </td>
                       <td className="py-3.5 pr-3 text-[14px] text-ink-2">
-                        {line.notes ? line.notes : <span className="text-ink-4">—</span>}
+                        {line.notes ? line.notes : <span className="text-ink-3">—</span>}
                       </td>
                     </tr>
                   );

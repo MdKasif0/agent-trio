@@ -119,4 +119,39 @@ describe("POST /api/agent (Gemini)", () => {
     const res = await POST(request());
     expect(await res.json()).toMatchObject({ error: "The server is not configured with an AI key yet." });
   });
+
+  it("refuses calls from other websites before touching the model", async () => {
+    const { POST } = await import("./route");
+    const res = await POST(
+      new Request("http://localhost/api/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", host: "localhost", origin: "https://evil.example" },
+        body: JSON.stringify({ role: "mastermind", messages: [{ role: "user", content: "hi" }] }),
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(fakeGemini).not.toHaveBeenCalled();
+  });
+
+  it("rejects oversized bodies, unknown roles and bad JSON", async () => {
+    const { POST } = await import("./route");
+    const big = await POST(request("x".repeat(70_000)));
+    expect(big.status).toBe(413);
+    const role = await POST(
+      new Request("http://localhost/api/agent", { method: "POST", body: JSON.stringify({ role: "admin", messages: [{ role: "user", content: "hi" }] }) }),
+    );
+    expect(role.status).toBe(400);
+    const bad = await POST(new Request("http://localhost/api/agent", { method: "POST", body: "{nope" }));
+    expect(bad.status).toBe(400);
+    expect(fakeGemini).not.toHaveBeenCalled();
+  });
+
+  it("rate-limits one IP with a Retry-After header", async () => {
+    answer = () => JSON.stringify({ ok: true });
+    const { POST } = await import("./route");
+    let last: Response | undefined;
+    for (let i = 0; i < 31; i++) last = await POST(request(`same ip ${i}`, "192.0.2.77"));
+    expect(last!.status).toBe(429);
+    expect(Number(last!.headers.get("Retry-After"))).toBeGreaterThan(0);
+  });
 });

@@ -84,7 +84,8 @@ export default function TakeItWithYou({ result }: { result: FinalResult }) {
               type="button"
               onClick={() => setBigQr((v) => !v)}
               disabled={!qr}
-              aria-label={bigQr ? "Make the QR code smaller" : "Enlarge the QR code for scanning"}
+              aria-pressed={bigQr}
+              aria-label="Enlarge the QR code for scanning"
               title={bigQr ? "Smaller" : "Tap to enlarge for scanning"}
               className="qr-frame shrink-0 transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]"
             >

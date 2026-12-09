@@ -103,7 +103,8 @@ export default function VoiceBrief({ disabled, onParsed }: { disabled?: boolean;
         disabled={disabled}
         onClick={listening ? stop : start}
         aria-pressed={listening}
-        aria-label={listening ? "Stop listening" : "Speak your event"}
+        aria-label="Speak your event"
+        title={listening ? "Stop listening" : "Speak your event"}
         className="voice-mic"
       >
         <span className="voice-ring" aria-hidden="true" />

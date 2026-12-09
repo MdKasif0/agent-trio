@@ -227,7 +227,9 @@ export default function EventForm({
         ))}
       </div>
 
-      <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} noValidate>
+      {/* Ctrl/⌘+Enter submits from any field: a delegated shortcut on top of the native form, not a replacement for it. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} noValidate aria-keyshortcuts="Control+Enter Meta+Enter">
         <fieldset disabled={disabled} className="min-w-0">
           <legend className="sr-only">Event details</legend>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -237,6 +239,7 @@ export default function EventForm({
               </label>
               <input
                 id="eventType"
+                aria-required="true"
                 data-filled={filled.has("eventType") || undefined}
                 name="eventType"
                 type="text"
@@ -264,6 +267,7 @@ export default function EventForm({
               </label>
               <input
                 id="date"
+                aria-required="true"
                 data-filled={filled.has("date") || undefined}
                 name="date"
                 type="date"
@@ -283,6 +287,7 @@ export default function EventForm({
               </label>
               <input
                 id="budget"
+                aria-required="true"
                 data-filled={filled.has("budget") || undefined}
                 name="budget"
                 type="number"
@@ -314,6 +319,7 @@ export default function EventForm({
               </label>
               <input
                 id="guests"
+                aria-required="true"
                 data-filled={filled.has("guests") || undefined}
                 name="guests"
                 type="number"

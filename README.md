@@ -9,7 +9,7 @@
 [![Live on Cloud Run](https://img.shields.io/badge/Live_Demo-Google_Cloud_Run-2450B8?style=flat-square&logo=googlecloud&logoColor=white)](https://agent-trio-42869542682.asia-south1.run.app)
 [![Mirror on Netlify](https://img.shields.io/badge/Mirror-Netlify-2D7A4E?style=flat-square&logo=netlify&logoColor=white)](https://agent-trio-planner.netlify.app)
 [![Model](https://img.shields.io/badge/Gemini-3.5_Flash--Lite-9A600C?style=flat-square&logo=googlegemini&logoColor=white)](https://aistudio.google.com/)
-[![Unit Tests](https://img.shields.io/badge/Tests-55_Passing-2D7A4E?style=flat-square)](src/lib/validators.test.ts)
+[![Unit Tests](https://img.shields.io/badge/Tests-145_Passing-2D7A4E?style=flat-square)](src/lib/validators.test.ts)
 [![Lint](https://img.shields.io/badge/ESLint-0_Warnings-2D7A4E?style=flat-square)](.github/workflows/ci.yml)
 [![Auto Deploy](https://img.shields.io/badge/CI%2FCD-Cloud_Run_Auto--Deploy-16140F?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 
@@ -181,13 +181,17 @@ And for truly impossible briefs (**₹2,000 for 100 guests = ₹20/guest**), Age
 
 ```mermaid
 pie showData
-    title "55 Passing Unit Tests by Suite (Vitest)"
-    "validators.test.ts (Rule Checks)" : 30
-    "orchestrator.test.ts (Trio Loop)" : 11
-    "api/agent/route.test.ts (Gemini & Fallback)" : 6
-    "exportPlan.test.ts (ICS / MD / JSON)" : 4
-    "format.test.ts (Money & Date Utils)" : 4
+    title "145 Passing Tests by Area (Vitest)"
+    "Rule checks (validators)" : 30
+    "Trio loop, drills, readiness (orchestrator)" : 14
+    "Accessibility: components + axe" : 24
+    "Accessibility: colour contrast (WCAG AA)" : 24
+    "Page state, hook, voice, share" : 30
+    "API route + security headers" : 15
+    "Exporters & formatting" : 8
 ```
+
+**Coverage:** about 81% of statements, enforced in CI (`npm run test:coverage` fails below the threshold). Component tests render in jsdom and run **axe-core** (WCAG 2.2 A/AA rules) on every view, and a token test proves every text colour reaches **4.5:1** contrast on every surface in both themes.
 
 ---
 
@@ -418,8 +422,10 @@ npm run dev                  # Open http://localhost:3000
 ```
 
 ```bash
-npm run lint                 # ESLint check (0 errors, 0 warnings)
-npm test                     # Run all 55 Vitest unit tests
+npm run lint                 # ESLint (Next + full jsx-a11y recommended + strict TS rules): 0 errors, 0 warnings
+npm run typecheck            # tsc --noEmit with strict + noUnused*/noImplicitReturns/noImplicitOverride
+npm test                     # 145 Vitest tests (unit, component, accessibility, API, security)
+npm run test:coverage        # Same, with coverage thresholds
 npm run build                # Production Next.js build
 npm run smoke                # Mastermind -> Workhorse -> Devil's Advocate live check (needs dev server)
 npm run e2e                  # All presets x2 + edge cases end-to-end (needs dev server)
@@ -452,11 +458,25 @@ gcloud run services update agent-trio --region asia-south1 --update-env-vars "GE
 
 ---
 
+## Accessibility
+
+Built to **WCAG 2.2 AA**, and tested so it stays that way:
+
+- **Keyboard first:** a *Skip to main content* link, visible focus rings, WAI-ARIA tabs with Arrow/Home/End keys, `Esc` to cancel a run and `Ctrl/⌘+Enter` to submit the form.
+- **Screen readers:** a polite live region announces "planning" and the outcome ("Plan ready after 2 review rounds. Verified. Survived the drill: It rains."); the readiness parts are `meter`s with values; the budget flow chart and dial have text alternatives; every form error is tied to its field with `aria-describedby` and `aria-invalid`.
+- **Contrast:** every text colour passes 4.5:1 on every surface in light and dark themes (checked by a test); the faint `ink-4` tone is used only for decoration.
+- **Motion & modes:** animations, the cursor and the confetti switch off under `prefers-reduced-motion`; Windows High Contrast (`forced-colors`) keeps borders visible; `lang="en-IN"`.
+- **Checked automatically:** ESLint runs the full `jsx-a11y` recommended set, and component tests run axe-core on every view.
+
+---
+
 ## Security
 
 - `GEMINI_API_KEY` (and optional `GROQ_API_KEY`) is read strictly on the server and never bundled or sent to the browser.
 - `.env*` files are git-ignored (only placeholder [`.env.example`](.env.example) is tracked), and Cloud Run receives the key at runtime rather than baking it into the Docker image.
 - [`POST /api/agent`](src/app/api/agent/route.ts) is not an open LLM proxy: it accepts only the four agent roles, validates request payloads and size with Zod, rate-limits each IP to `30 calls/min`, and strips provider internals from error responses.
+- [`POST /api/agent`](src/app/api/agent/route.ts) also refuses cross-site calls (Origin must match the host), rejects bodies over 64 KB before parsing, takes the rate-limit IP from the proxy-appended `X-Forwarded-For` entry so it can't be spoofed, and sends `Retry-After` on 429s.
+- Every response carries hardening headers from [`src/lib/security.ts`](src/lib/security.ts): a same-origin Content-Security-Policy (`frame-ancestors 'none'`, `object-src 'none'`, no third-party connects), HSTS, `nosniff`, `X-Frame-Options: DENY`, a strict Referrer-Policy, COOP/CORP, and a Permissions-Policy that allows only the microphone (for *Speak your event*) on this origin. API answers are `no-store`, and `X-Powered-By` is off.
 - CI/CD uses short-lived OIDC tokens scoped exclusively to `MdKasif0/agent-trio` (`refs/heads/main`) via Workload Identity Federation — zero long-lived service account keys in GitHub secrets.
 
 ---

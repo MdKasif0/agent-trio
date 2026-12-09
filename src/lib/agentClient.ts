@@ -26,7 +26,7 @@ export function setRateLimitListener(fn: ((seconds: number) => void) | null) {
 
 /** Every model is out of its daily budget: callers should stop the run, not continue. */
 export class QuotaError extends Error {
-  name = "QuotaError";
+  override name = "QuotaError";
 }
 
 /** Same-origin in the browser; tests can point it elsewhere. */

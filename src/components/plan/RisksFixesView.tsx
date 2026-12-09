@@ -18,7 +18,7 @@ function ChangeRow({ ch, i }: { ch: RevisionEntry; i: number }) {
       {ch.by === "system" ? <span className="chip chip-neutral">Safety net</span> : <span className="h-1.5 w-1.5 translate-y-[-2px] rounded-full bg-wh" aria-hidden="true" />}
       <span className="font-medium text-ink">{ch.label}</span>
       <span className="font-mono text-[13px] tabular-nums text-ink-3 line-through decoration-ink-4">{ch.before}</span>
-      <span aria-hidden="true" className="text-ink-4">→</span>
+      <span aria-hidden="true" className="text-ink-3">→</span>
       <span className="sr-only">changed to</span>
       <span className="font-mono text-[13px] font-medium tabular-nums text-ok">{ch.after}</span>
       {ch.note && <span className="text-[12.5px] text-ink-3">· {ch.note}</span>}

@@ -2,12 +2,18 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import ThemeToggle from "@/components/ThemeToggle";
 import ChecklistView from "@/components/plan/ChecklistView";
 import ScheduleView from "@/components/plan/ScheduleView";
 import { formatCount } from "@/lib/format";
+import { nextTabIndex } from "@/lib/planState";
 import { countdown, countdownLabel, decodeShare, sharedChecklist, sharedSchedule, type SharedPlan } from "@/lib/share";
+
+const SHARED_TABS = [
+  { id: "schedule", label: "Day-of schedule" },
+  { id: "checklist", label: "Checklist" },
+] as const;
 
 type State = { status: "loading" } | { status: "missing" } | { status: "ok"; plan: SharedPlan };
 
@@ -41,8 +47,8 @@ export default function SharedPlanView() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 pb-16 pt-6">
-        {state.status === "loading" && <div className="skeleton h-40" aria-label="Opening the shared plan" />}
+      <main id="main" tabIndex={-1} className="mx-auto max-w-3xl px-4 pb-16 pt-6 outline-none">
+        {state.status === "loading" && <div className="skeleton h-40" role="status" aria-label="Opening the shared plan" />}
 
         {state.status === "missing" && (
           <div className="card p-6 text-center">
@@ -70,6 +76,14 @@ function SharedPlanBody({
   tab: "schedule" | "checklist";
   setTab: (t: "schedule" | "checklist") => void;
 }) {
+  // Arrow/Home/End move between the two tabs (WAI-ARIA tabs pattern).
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const i = nextTabIndex(e.key, SHARED_TABS.findIndex((t) => t.id === tab), SHARED_TABS.length);
+    if (i < 0) return;
+    e.preventDefault();
+    setTab(SHARED_TABS[i].id);
+    document.getElementById(`shared-tab-${SHARED_TABS[i].id}`)?.focus();
+  };
   const items = sharedChecklist(plan);
   const c = countdown(plan.d, items);
   const big = c.daysLeft > 1 ? `${c.daysLeft}` : c.daysLeft === 1 ? "1" : c.daysLeft === 0 ? "Today" : "Done";
@@ -85,7 +99,7 @@ function SharedPlanBody({
               {plan.s ? ` · ${plan.s}–${plan.e}` : ""} · {formatCount(plan.g)} guests{plan.c ? ` · ${plan.c}` : ""}
             </p>
           </div>
-          <div className="countdown-badge" aria-label={countdownLabel(c)}>
+          <div className="countdown-badge" role="img" aria-label={countdownLabel(c)}>
             <span className="countdown-num">{big}</span>
             <span className="countdown-unit">{c.daysLeft > 1 ? "days to go" : c.daysLeft === 1 ? "day to go" : c.daysLeft === 0 ? "event day" : "event over"}</span>
           </div>
@@ -93,14 +107,31 @@ function SharedPlanBody({
         <p className="mt-4 text-[13.5px] text-ink-2">{countdownLabel(c)}</p>
       </section>
 
-      <div className="mt-5 tabs" role="tablist" aria-label="Plan sections">
-        {(["schedule", "checklist"] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} className="tab" onClick={() => setTab(t)}>
-            {t === "schedule" ? "Day-of schedule" : "Checklist"}
+      <div
+        className="mt-5 tabs"
+        role="tablist"
+        aria-label="Plan sections"
+      >
+        {SHARED_TABS.map((t) => (
+          <button
+            key={t.id}
+            id={`shared-tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            aria-controls="shared-panel"
+            tabIndex={tab === t.id ? 0 : -1}
+            className="tab"
+            onClick={() => setTab(t.id)}
+            onKeyDown={onTabKey}
+          >
+            {t.label}
           </button>
         ))}
       </div>
-      <div className="mt-4">{tab === "schedule" ? <ScheduleView items={sharedSchedule(plan)} /> : <ChecklistView items={items} />}</div>
+      <div id="shared-panel" role="tabpanel" aria-labelledby={`shared-tab-${tab}`} tabIndex={0} className="mt-4 rounded-xl">
+        {tab === "schedule" ? <ScheduleView items={sharedSchedule(plan)} /> : <ChecklistView items={items} />}
+      </div>
 
       <p className="mt-8 text-center text-[13px] text-ink-3">
         Planned by three AI agents that argue until it&apos;s right.{" "}

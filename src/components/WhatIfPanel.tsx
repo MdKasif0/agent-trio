@@ -37,7 +37,7 @@ function Slider({
         <label htmlFor={id} className="label">
           {label}
         </label>
-        <span className={`font-mono text-[12px] tabular-nums transition-colors ${value === 0 ? "text-ink-4" : textTone}`}>{sign(value)}%</span>
+        <span className={`font-mono text-[12px] tabular-nums transition-colors ${value === 0 ? "text-ink-3" : textTone}`}>{sign(value)}%</span>
       </div>
       <p className="mt-1 font-mono text-[22px] font-medium tabular-nums tracking-[-0.01em] text-ink">{display}</p>
       <div className="relative mt-3 h-6">
@@ -61,7 +61,7 @@ function Slider({
           className="peer absolute inset-0 w-full cursor-pointer appearance-none bg-transparent [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-ink [&::-moz-range-thumb]:bg-surface [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-ink [&::-webkit-slider-thumb]:bg-surface [&::-webkit-slider-thumb]:shadow-card [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:duration-150 hover:[&::-webkit-slider-thumb]:scale-110 active:[&::-webkit-slider-thumb]:scale-95"
         />
       </div>
-      <div className="mt-1 flex justify-between font-mono text-[11px] tabular-nums text-ink-4">
+      <div className="mt-1 flex justify-between font-mono text-[11px] tabular-nums text-ink-3">
         <span>{sign(min)}%</span>
         <span>{sign(max)}%</span>
       </div>

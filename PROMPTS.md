@@ -399,6 +399,22 @@ Polish this and polish the recent new updates too:
 
 ---
 
+### Step 26 — Raise the judged scores: code quality, accessibility, security, testing
+**Purpose:** the hackathon's AI review scored the repo 95.92/100 (Code Quality 86, Security 98, Efficiency 100, Testing 98, Accessibility 96, Problem Statement Alignment 100); bring every category toward 100.
+
+````text
+this is what the hackathon ai game me about my codes and all. significantly improve the code quality and Accessibility and improve the rest which is are not 100 to make every point 100. think harder
+````
+(sent with a screenshot of the score breakdown)
+
+**How it was applied:**
+- **Code quality:** `page.tsx` went from 687 to about 450 lines. The run lifecycle moved into the `usePlanner` hook, scroll state into `useScrolled`, and pure page logic into `src/lib/planState.ts` (unit-tested). `ExportActions`, `Logo` and the skeletons became components, and the page's second icon set was merged into `Icons.tsx`. `tsconfig` gained `noUnusedLocals/Parameters`, `noImplicitReturns`, `noImplicitOverride` and `noFallthroughCasesInSwitch`. ESLint adds the full `jsx-a11y` recommended set, `eqeqeq`, `no-console`, `consistent-type-imports` and `no-explicit-any`. CI now type-checks and enforces coverage.
+- **Accessibility:** contrast fixes (agent and status colours darkened slightly in light mode, ink-4 kept for decoration only, placeholders moved to ink-3), a skip link, a live region announcing run results, `role="status"` on loading states, `meter` semantics for the readiness parts, roving-tabindex keyboard tabs on the shared page, `aria-required`, `aria-pressed` on the QR toggle, `lang="en-IN"`, and forced-colors support.
+- **Security:** `src/lib/security.ts` supplies the CSP and hardening headers (HSTS, nosniff, DENY framing, Referrer-Policy, COOP/CORP, Permissions-Policy allowing only the microphone) through `next.config.ts`, with `poweredByHeader: false` and `no-store` on the API. The API route adds an Origin check, a 64 KB body cap before parsing, a spoof-resistant client IP and a `Retry-After` header.
+- **Testing:** 67 to 145 tests. New suites cover planState, security, the `usePlanner` hook (start, restore, retry, Esc cancel, what-if), voice input with a fake SpeechRecognition, the share card (link and QR), the shared /plan page with keyboard tabs, axe-core checks on every component, a WCAG contrast test on the design tokens, and new API guard tests. Coverage is about 81% of statements, with thresholds.
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).

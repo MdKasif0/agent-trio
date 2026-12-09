@@ -82,7 +82,15 @@ export default function ReadinessDial({ result }: { result: FinalResult }) {
                       {p.score}/{p.max}
                     </span>
                   </div>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken">
+                  <div
+                    role="meter"
+                    aria-label={p.label}
+                    aria-valuemin={0}
+                    aria-valuemax={p.max}
+                    aria-valuenow={p.score}
+                    aria-valuetext={`${p.score} of ${p.max}: ${p.note}`}
+                    className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken"
+                  >
                     <div
                       className={`readiness-bar h-full rounded-full ${pt.bar}`}
                       style={{ width: `${(p.score / p.max) * 100}%`, animationDelay: `${120 + i * 90}ms` }}

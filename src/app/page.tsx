@@ -1,8 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import AgentFeed from "@/components/AgentFeed";
 import HowItWorks from "@/components/HowItWorks";
 import PrintPlan from "@/components/PrintPlan";
@@ -12,6 +11,9 @@ import WhatIfPanel from "@/components/WhatIfPanel";
 import DrillPanel from "@/components/DrillPanel";
 import TakeItWithYou from "@/components/TakeItWithYou";
 import UiIcon from "@/components/Icons";
+import ExportActions from "@/components/home/ExportActions";
+import Logo from "@/components/home/Logo";
+import { EmptyPanel, SectionSkeleton } from "@/components/home/Placeholders";
 import ReadinessDial from "@/components/ReadinessDial";
 import type { Drill } from "@/lib/drills";
 import BudgetView from "@/components/plan/BudgetView";
@@ -20,15 +22,16 @@ import RisksFixesView from "@/components/plan/RisksFixesView";
 import ScheduleView from "@/components/plan/ScheduleView";
 import { planToICS, planToJSON, planToMarkdown } from "@/lib/exportPlan";
 import { formatCount, formatMoney } from "@/lib/format";
-import { runTrio, runWhatIf, type WhatIfChange } from "@/lib/orchestrator";
 import { confettiBurst } from "@/lib/confetti";
-import type { AgentEvent, EventInput, EventPlan, FinalResult, Issue, ReviewResult, RoundInfo } from "@/lib/types";
+import { announceResult, exportFileName, liveView, nextTabIndex, reviewStats, TABS, type Tab } from "@/lib/planState";
+import { usePlanner } from "@/hooks/usePlanner";
+import { useScrolled } from "@/hooks/useScrolled";
 
 // The form reads today's date, so it renders in the browser only (no prerender mismatch).
 const EventForm = dynamic(() => import("@/components/EventForm"), {
   ssr: false,
   loading: () => (
-    <div className="space-y-4" aria-label="Loading form">
+    <div className="space-y-4" role="status" aria-label="Loading form">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[0, 1, 2, 3].map((k) => (
           <div key={k} className="skeleton h-16" />
@@ -39,277 +42,47 @@ const EventForm = dynamic(() => import("@/components/EventForm"), {
   ),
 });
 
-type Tab = "schedule" | "budget" | "checklist" | "risks";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "schedule", label: "Schedule" },
-  { id: "budget", label: "Budget" },
-  { id: "checklist", label: "Checklist" },
-  { id: "risks", label: "Risks & Fixes" },
-];
-const STORAGE_KEY = "agent-trio:last-plan";
 const REPO = "https://github.com/MdKasif0/agent-trio";
 
-// ---------- tiny icons (stroke = currentColor) ----------
-const I = {
-  copy: <path d="M9 9h10v10H9zM5 15V5h10" />,
-  check: <path d="m5 12 4.5 4.5L19 7" />,
-  cal: <path d="M4 6h16v14H4zM4 10h16M9 3v4M15 3v4" />,
-  code: <path d="m9 8-4 4 4 4M15 8l4 4-4 4" />,
-  print: <path d="M7 9V4h10v5M7 17H4v-7h16v7h-3M7 14h10v6H7z" />,
-  retry: <path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" />,
-  edit: <path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" />,
-  x: <path d="M6 6l12 12M18 6 6 18" />,
-  github: (
-    <path d="M9 19c-4 1.4-4-2-6-2.5m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.3 5.8 2.6 5.8 2.6a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
-  ),
-};
-function Icon({ d, size = 15 }: { d: React.ReactNode; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {d}
-    </svg>
-  );
-}
-
-function Logo({ eager = false }: { eager?: boolean }) {
-  return (
-    <span className="flex items-center gap-2.5">
-      <span className="relative h-7 w-7 shrink-0 overflow-hidden rounded-[7px] ring-1 ring-line shadow-card">
-        <Image
-          src="/logo.png"
-          alt=""
-          width={28}
-          height={28}
-          loading={eager ? "eager" : "lazy"}
-          className="h-full w-full object-cover"
-        />
-      </span>
-      <span className="text-[15px] font-semibold tracking-[-0.01em]">Agent Trio</span>
-    </span>
-  );
-}
-
-function SectionSkeleton({ label }: { label: string }) {
-  return (
-    <div aria-busy="true" aria-label={`${label} is being drafted`} className="card space-y-3 p-5 sm:p-6">
-      <div className="flex items-center gap-2 text-[13px] text-ink-3">
-        <span className="live-dot bg-wh" /> Workhorse is drafting the {label.toLowerCase()}…
-      </div>
-      {[0, 1, 2, 3].map((k) => (
-        <div key={k} className="skeleton h-14" style={{ animationDelay: `${k * 120}ms` }} />
-      ))}
-    </div>
-  );
-}
-
-function EmptyPanel({ children }: { children: React.ReactNode }) {
-  return <div className="card p-6 text-center text-[14px] text-ink-3">{children}</div>;
-}
-
-/** Ids of plan items named in still-open issues, for highlighting in the tabs. */
-function flagged(plan: EventPlan, issues: Issue[]) {
-  const open = issues.filter((i) => !i.resolved);
-  const mentions = (section: Issue["section"], name: string) =>
-    name.length > 2 && open.some((i) => i.section === section && `${i.problem} ${i.fix}`.toLowerCase().includes(name.toLowerCase()));
-  return {
-    schedule: plan.schedule.filter((s) => mentions("schedule", s.title)).map((s) => s.id),
-    budget: plan.budget.lines.filter((l) => mentions("budget", l.category)).map((l) => l.id),
-  };
-}
-
-/** Collapse repeated system notes (e.g. rate-limit waits) into one line with a counter. */
-function appendAgentEvent(prev: AgentEvent[], next: AgentEvent): AgentEvent[] {
-  const last = prev.at(-1);
-  if (
-    last &&
-    next.agent === "system" &&
-    next.kind === "message" &&
-    last.agent === "system" &&
-    last.text.replace(/ \(×\d+\)$/, "") === next.text
-  ) {
-    const count = (Number(/×(\d+)\)$/.exec(last.text)?.[1]) || 1) + 1;
-    return [...prev.slice(0, -1), { ...next, id: last.id, text: `${next.text} (×${count})` }];
-  }
-  return [...prev, next];
-}
-
-function loadSavedPlan(): FinalResult | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const saved = raw ? (JSON.parse(raw) as FinalResult) : null;
-    return saved?.plan && saved.input && Array.isArray(saved.reviews) ? saved : null;
-  } catch {
-    return null;
-  }
-}
-
-function ExportActions({
-  copied,
-  onCopyMarkdown,
-  onDownloadICS,
-  onDownloadJSON,
-  onPrint,
-}: {
-  copied: boolean;
-  onCopyMarkdown: () => void;
-  onDownloadICS: () => void;
-  onDownloadJSON: () => void;
-  onPrint: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Export the plan">
-      <button type="button" onClick={onCopyMarkdown} className="btn btn-secondary btn-sm" aria-live="polite">
-        <Icon d={copied ? I.check : I.copy} size={14} />
-        {copied ? "Copied" : "Markdown"}
-      </button>
-      <button
-        type="button"
-        onClick={onDownloadICS}
-        className="btn btn-secondary btn-sm"
-        title="Add the schedule to your calendar"
-      >
-        <Icon d={I.cal} size={14} /> .ics
-      </button>
-      <button type="button" onClick={onDownloadJSON} className="btn btn-secondary btn-sm">
-        <Icon d={I.code} size={14} /> JSON
-      </button>
-      <button type="button" onClick={onPrint} className="btn btn-primary btn-sm">
-        <Icon d={I.print} size={14} /> Print / PDF
-      </button>
-    </div>
-  );
+/** Confetti from the Verified badge once it has rendered (or the top third of the screen if it is off-screen). */
+function celebrateVerified() {
+  window.setTimeout(() => {
+    const r = document.querySelector("[data-verified-chip]")?.getBoundingClientRect();
+    const visible = r && r.top > 0 && r.bottom < window.innerHeight;
+    confettiBurst(visible ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : undefined);
+  }, 250);
 }
 
 export default function Home() {
-  const [events, setEvents] = useState<AgentEvent[]>([]);
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<FinalResult | null>(null);
-  const [input, setInput] = useState<EventInput | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("schedule");
   const [copied, setCopied] = useState(false);
-  const [restored, setRestored] = useState(false);
   const [showForm, setShowForm] = useState(true);
-  const [canRetry, setCanRetry] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
-  const retryRef = useRef<(() => void) | null>(null);
+  const scrolled = useScrolled();
   const workRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  // Restore the last finished plan (best effort: storage can be blocked or corrupt).
-  useEffect(() => {
-    const saved = loadSavedPlan();
-    if (saved) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from storage after mount
-      setResult(saved);
-      setInput(saved.input);
-      setRestored(true);
+  const { events, running, result, input, error, setError, restored, canRetry, start, whatIf, retry, cancel } = usePlanner({
+    onStart: (kind) => {
       setShowForm(false);
-    }
-  }, []);
+      setTab(kind === "plan" ? "schedule" : "risks");
+      // Wait a frame so the war room exists before scrolling to it.
+      window.setTimeout(() => workRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    },
+    onFinish: (final) => {
+      if (final.verified) celebrateVerified();
+    },
+  });
 
-  // Nav gets a hairline + blur once the page scrolls.
-  useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 8);
-    on();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
-  }, []);
-
-  // Esc cancels a running plan.
-  useEffect(() => {
-    if (!running) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") abortRef.current?.abort();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [running]);
-
-  const execute = useCallback(async (run: (onEvent: (e: AgentEvent) => void, signal: AbortSignal) => Promise<FinalResult>) => {
-    abortRef.current?.abort();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    setEvents([]);
-    setError(null);
-    setRestored(false);
-    setRunning(true);
+  // A restored plan opens with the form closed.
+  const [seenRestore, setSeenRestore] = useState(false);
+  if (restored && !seenRestore) {
+    setSeenRestore(true);
     setShowForm(false);
-    setTimeout(() => workRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
-    try {
-      const final = await run((e) => setEvents((prev) => appendAgentEvent(prev, e)), ctrl.signal);
-      setResult(final);
-      setInput(final.input);
-      if (final.verified) {
-        // Celebrate from the Verified badge once it has rendered.
-        window.setTimeout(() => {
-          const r = document.querySelector("[data-verified-chip]")?.getBoundingClientRect();
-          const visible = r && r.top > 0 && r.bottom < window.innerHeight;
-          confettiBurst(visible ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : undefined);
-        }, 250);
-      }
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(final));
-      } catch {
-        /* storage full or blocked: the plan still shows */
-      }
-    } catch (e) {
-      setError(ctrl.signal.aborted ? "Planning was cancelled." : (e as Error).message || "Something went wrong.");
-    } finally {
-      if (abortRef.current === ctrl) abortRef.current = null;
-      setRunning(false);
-    }
-  }, []);
-
-  const start = useCallback(
-    (inp: EventInput) => {
-      const run = () => {
-        setResult(null);
-        setInput(inp);
-        setTab("schedule");
-        void execute((onEvent, signal) => runTrio(inp, onEvent, signal));
-      };
-      retryRef.current = run;
-      setCanRetry(true);
-      run();
-    },
-    [execute],
-  );
-
-  const whatIf = useCallback(
-    (change: WhatIfChange) => {
-      if (!result) return;
-      const prev = result;
-      const run = () => {
-        setResult(null);
-        setInput({ ...prev.input, budget: change.budget, guests: change.guests });
-        setTab("risks");
-        workRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-        void execute((onEvent, signal) => runWhatIf(prev, change, onEvent, signal));
-      };
-      retryRef.current = run;
-      setCanRetry(true);
-      run();
-    },
-    [execute, result],
-  );
-
-  const cancel = () => abortRef.current?.abort();
+  }
 
   // Live state derived from the event stream.
-  const roundInfo = (events.findLast((e) => e.kind === "round")?.data as RoundInfo | undefined) ?? null;
-  const livePlan = result?.plan ?? (events.findLast((e) => e.kind === "artifact")?.data as EventPlan | undefined) ?? null;
-  const liveIssues =
-    result?.remainingIssues ?? (events.findLast((e) => e.kind === "review")?.data as ReviewResult | undefined)?.issues ?? [];
-  const flags = livePlan ? flagged(livePlan, liveIssues) : { schedule: [], budget: [] };
+  const { roundInfo, plan: livePlan, flags, ready } = liveView(events, result);
   const started = running || events.length > 0 || result !== null || error !== null;
-  const ready: Record<Tab, boolean> = {
-    schedule: !!livePlan?.schedule.length,
-    budget: !!livePlan?.budget.lines.length,
-    checklist: !!livePlan?.checklist.length,
-    risks: !!result,
-  };
 
   const copyMarkdown = async () => {
     if (!result) return;
@@ -324,34 +97,22 @@ export default function Home() {
 
   const download = (content: string, ext: "ics" | "json", type: string) => {
     if (!result) return;
-    const slug = result.input.eventType.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "event";
     const url = URL.createObjectURL(new Blob([content], { type }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `${slug}-${result.input.date}.${ext}` });
+    const a = Object.assign(document.createElement("a"), { href: url, download: exportFileName(result, ext) });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // Arrow/Home/End keys move between tabs (WAI-ARIA tabs pattern).
   const onTabKey = (e: React.KeyboardEvent) => {
-    const i = TABS.findIndex((t) => t.id === tab);
-    const next =
-      e.key === "ArrowRight"
-        ? (i + 1) % TABS.length
-        : e.key === "ArrowLeft"
-          ? (i + TABS.length - 1) % TABS.length
-          : e.key === "Home"
-            ? 0
-            : e.key === "End"
-              ? TABS.length - 1
-              : -1;
+    const next = nextTabIndex(e.key, TABS.findIndex((t) => t.id === tab), TABS.length);
     if (next < 0) return;
     e.preventDefault();
     setTab(TABS[next].id);
     tabRefs.current[next]?.focus();
   };
 
-  const caught = result?.reviews.reduce((n, r) => n + r.issues.length, 0) ?? 0;
-  const fixed = result?.reviews.reduce((n, r) => n + r.issues.filter((i) => i.resolved).length, 0) ?? 0;
+  const { caught, fixed } = reviewStats(result);
 
   return (
     <>
@@ -362,7 +123,7 @@ export default function Home() {
             }`}
         >
           <nav className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between px-4 sm:px-6" aria-label="Main">
-            <a href="#top" className="rounded-lg" aria-label="Agent Trio, back to top">
+            <a href="#main" className="rounded-lg" aria-label="Agent Trio, back to top">
               <Logo eager />
             </a>
             <div className="flex items-center gap-1 sm:gap-2">
@@ -370,7 +131,7 @@ export default function Home() {
                 How it works
               </a>
               <a href={REPO} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm" aria-label="Source code on GitHub">
-                <Icon d={I.github} />
+                <UiIcon name="github" className="h-[15px] w-[15px]" />
                 <span className="hidden sm:inline">GitHub</span>
               </a>
               <ThemeToggle />
@@ -378,7 +139,10 @@ export default function Home() {
           </nav>
         </header>
 
-        <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 sm:px-6">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 scroll-mt-16 px-4 pb-16 outline-none sm:px-6">
+          <p className="sr-only" role="status" aria-live="polite">
+            {running ? "The Agent Trio is planning." : result ? announceResult(result) : ""}
+          </p>
           {/* Hero */}
           {!started && (
             <section className="pb-10 pt-12 text-center sm:pb-14 sm:pt-20">
@@ -440,7 +204,7 @@ export default function Home() {
               )}
               {started && (
                 <button type="button" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm} className="btn btn-secondary btn-sm">
-                  <Icon d={showForm ? I.x : I.edit} size={14} />
+                  <UiIcon name={showForm ? "close" : "edit"} className="h-3.5 w-3.5" />
                   {showForm ? "Close" : "New plan"}
                 </button>
               )}
@@ -483,7 +247,7 @@ export default function Home() {
                     </button>
                   )}
                 </div>
-                <div className="mb-4 grid grid-cols-3 gap-2" aria-label="War room stats">
+                <div className="mb-4 grid grid-cols-3 gap-2" role="group" aria-label="War room stats">
                   {[
                     { label: "Issues caught", value: events.filter((e) => e.kind === "issue").length },
                     { label: "Fixes made", value: events.filter((e) => e.kind === "fix").length },
@@ -517,8 +281,8 @@ export default function Home() {
                     <p className="mt-1 text-[14px] text-ink-2">{error}</p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {canRetry && (
-                        <button type="button" onClick={() => retryRef.current?.()} className="btn btn-primary btn-sm">
-                          <Icon d={I.retry} size={14} /> Retry
+                        <button type="button" onClick={retry} className="btn btn-primary btn-sm">
+                          <UiIcon name="retry" className="h-3.5 w-3.5" /> Retry
                         </button>
                       )}
                       <button type="button" onClick={() => setShowForm(true)} className="btn btn-secondary btn-sm">
@@ -543,7 +307,7 @@ export default function Home() {
                             {result.verified ? "Verified" : "Needs attention"}
                           </span>
                         )}
-                        {running && <span className="spinner text-ink-3" aria-label="Working" />}
+                        {running && <span className="spinner text-ink-3" role="status" aria-label="Working" />}
                       </h2>
                       <p className="mt-1 text-[13px] text-ink-3">
                         {result ? (
@@ -576,7 +340,7 @@ export default function Home() {
                   {result && <ReadinessDial key={result.revisionLog.length + result.rounds + (result.whatIf?.drill ?? "")} result={result} />}
 
                   <div className="mt-4 max-w-full overflow-x-auto">
-                    <div role="tablist" aria-label="Plan sections" className="tabs" onKeyDown={onTabKey}>
+                    <div role="tablist" aria-label="Plan sections" className="tabs">
                       {TABS.map((t, index) => (
                         <button
                           key={t.id}
@@ -590,6 +354,7 @@ export default function Home() {
                           aria-selected={tab === t.id}
                           aria-controls="plan-panel"
                           onClick={() => setTab(t.id)}
+                          onKeyDown={onTabKey}
                           className="tab inline-flex items-center gap-1.5"
                         >
                           {running && !ready[t.id] ? (
@@ -607,7 +372,7 @@ export default function Home() {
                   </div>
                 </div>
 
-                <div id="plan-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} key={tab} className="min-w-0 animate-enter">
+                <div id="plan-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} key={tab} className="min-w-0 animate-enter rounded-xl">
                   {tab === "schedule" &&
                     (livePlan && livePlan.schedule.length > 0 ? (
                       <ScheduleView items={livePlan.schedule} flaggedIds={flags.schedule} />

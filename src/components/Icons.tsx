@@ -19,7 +19,14 @@ export type IconName =
   | "copy"
   | "external"
   | "flow"
-  | "sparkle";
+  | "sparkle"
+  | "calendar"
+  | "code"
+  | "print"
+  | "retry"
+  | "edit"
+  | "close"
+  | "github";
 
 const PATHS: Record<IconName, ReactNode> = {
   rain: (
@@ -109,6 +116,15 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M12 3.5c.6 3.9 2.6 5.9 6.5 6.5-3.9.6-5.9 2.6-6.5 6.5-.6-3.9-2.6-5.9-6.5-6.5 3.9-.6 5.9-2.6 6.5-6.5Z" />
       <path d="M18.5 16.5c.25 1.5 1 2.25 2.5 2.5-1.5.25-2.25 1-2.5 2.5-.25-1.5-1-2.25-2.5-2.5 1.5-.25 2.25-1 2.5-2.5Z" />
     </>
+  ),
+  calendar: <path d="M4 6h16v14H4zM4 10h16M9 3v4M15 3v4" />,
+  code: <path d="m9 8-4 4 4 4M15 8l4 4-4 4" />,
+  print: <path d="M7 9V4h10v5M7 17H4v-7h16v7h-3M7 14h10v6H7z" />,
+  retry: <path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" />,
+  edit: <path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  github: (
+    <path d="M9 19c-4 1.4-4-2-6-2.5m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.3 5.8 2.6 5.8 2.6a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
   ),
 };
 

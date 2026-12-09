@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { allExhausted, availableModels, completeJSON, isRateLimit, markExhausted, modelChain, MODELS, TEMPERATURES, THINKING } from "@/lib/llm";
+import { clientIp, declaredTooLarge, isAllowedOrigin, MAX_BODY_BYTES } from "@/lib/security";
 import { DEVILS_ADVOCATE_SYSTEM, MASTERMIND_SYSTEM, WORKHORSE_FIX_SYSTEM, WORKHORSE_SYSTEM } from "@/lib/prompts";
 
 // Only these four agent personas can be called: this route is not an open LLM proxy.
@@ -79,18 +80,25 @@ function cacheSet(key: string, text: string, model: string) {
 }
 
 export async function POST(request: Request) {
-  const ip =
-    request.headers.get("x-nf-client-connection-ip") ||
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "local";
-  const wait = rateLimited(ip);
+  if (!isAllowedOrigin(request.headers)) {
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (declaredTooLarge(request.headers)) {
+    return Response.json({ error: "Request too large" }, { status: 413 });
+  }
+  const wait = rateLimited(clientIp(request.headers));
   if (wait > 0) {
-    return Response.json({ error: "Too many requests. Please wait a moment.", retryAfter: wait }, { status: 429 });
+    return Response.json(
+      { error: "Too many requests. Please wait a moment.", retryAfter: wait },
+      { status: 429, headers: { "Retry-After": String(wait) } },
+    );
   }
 
   let raw: unknown;
   try {
-    raw = await request.json();
+    const body = await request.text();
+    if (body.length > MAX_BODY_BYTES) return Response.json({ error: "Request too large" }, { status: 413 });
+    raw = JSON.parse(body);
   } catch {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
