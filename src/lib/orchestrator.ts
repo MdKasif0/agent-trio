@@ -1,7 +1,7 @@
 // The Agent Trio loop: Mastermind plans -> Workhorse executes -> Devil's Advocate audits -> fixes go back.
 
 import { z } from "zod";
-import { chatJSON, setRateLimitListener } from "./agentClient";
+import { chatJSON, QuotaError, setRateLimitListener } from "./agentClient";
 import { BUDGET_FORMAT, CHECKLIST_FORMAT, SCHEDULE_FORMAT, describeEvent } from "./prompts";
 import type {
   AgentEvent,
@@ -117,6 +117,14 @@ const sectionJson = (plan: EventPlan, s: Section) =>
         ? { lines: plan.budget.lines.map(({ category, amount, notes }) => ({ category, amount, notes })), reserve: plan.budget.reserve }
         : { items: plan.checklist.map(({ id: _id, dueDate: _d, ...r }) => r) },
   );
+
+/** Short, human-readable summary of a section: enough for consistency, far fewer tokens than JSON. */
+const sectionSummary = (plan: EventPlan, s: Section) =>
+  s === "schedule"
+    ? plan.schedule.map((x) => `${x.start}-${x.end} ${x.title}`).join("; ")
+    : s === "budget"
+      ? `${plan.budget.lines.map((l) => `${l.category} ${l.amount}`).join("; ")}; reserve ${plan.budget.reserve}`
+      : plan.checklist.map((t) => `${t.task} (T-${t.dueDaysBefore})`).join("; ");
 
 const FORMAT: Record<Section, string> = { schedule: SCHEDULE_FORMAT, budget: BUDGET_FORMAT, checklist: CHECKLIST_FORMAT };
 
@@ -323,7 +331,7 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
     emit("mastermind", "message", mm.analysis || "Plan of attack ready.");
     if (mm.assumptions.length) emit("mastermind", "message", `Assumptions: ${mm.assumptions.join(" · ")}`, { assumptions: mm.assumptions });
   } catch (e) {
-    if (signal?.aborted) throw e;
+    if (signal?.aborted || e instanceof QuotaError) throw e;
     emit("mastermind", "error", `Mastermind failed (${(e as Error).message}). Using a standard 3-step plan instead.`);
     steps = [];
   }
@@ -355,7 +363,7 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
         emit("workhorse", "step_start", `Working on ${st.id}: ${st.title}`, { ...st });
       }
     }
-    const context = [...drafted].map((d) => `${d}: ${sectionJson(plan, d)}`).join("\n");
+    const context = [...drafted].map((d) => `${d}: ${sectionSummary(plan, d)}`).join("\n");
     const results = await Promise.all(wave.map((sec) => workhorseSection(sec, bySection(sec), brief, input, context, signal)));
     results.forEach((res, k) => {
       const sec = wave[k];
@@ -394,6 +402,7 @@ async function reviewLoop(ctx: LoopCtx): Promise<FinalResult> {
   const reviews: ReviewResult[] = [];
   let risks: string[] = [];
   const round = (info: RoundInfo, text: string) => emit("system", "round", text, info);
+  let lastReviewed = null as { planKey: string; aiIssues: Issue[]; summary: string } | null;
 
   for (let r = 1; r <= MAX_ROUNDS; r++) {
     check();
@@ -410,7 +419,14 @@ async function reviewLoop(ctx: LoopCtx): Promise<FinalResult> {
 
     let aiIssues: Issue[] = [];
     let summary = "";
-    try {
+    const planKey = JSON.stringify(plan);
+    if (planKey === lastReviewed?.planKey) {
+      // Nothing changed since the last review: reuse it instead of asking the model again.
+      aiIssues = lastReviewed.aiIssues.map((i) => ({ ...i, resolved: false }));
+      summary = lastReviewed.summary;
+      emit("devils_advocate", "message", "The plan did not change, so the previous review still stands.");
+      for (const i of aiIssues) emit("devils_advocate", "issue", i.problem, i);
+    } else try {
       const ai = await chatJSON(
         "devils_advocate",
         `EVENT BRIEF\n${brief}\n\nPLAN STEPS\n${steps.map((st) => `${st.id} [${st.section}] ${st.title}`).join("\n")}\n\nCURRENT PLAN\nSchedule: ${sectionJson(plan, "schedule")}\nBudget (total ${input.budget}): ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nRULE-CHECK PROBLEMS ALREADY FOUND (do not repeat)\n${ruleIssues.map((i) => `- [${i.severity}] ${i.problem}`).join("\n") || "none"}\n\nThis is review round ${r} of ${MAX_ROUNDS}.`,
@@ -428,8 +444,9 @@ async function reviewLoop(ctx: LoopCtx): Promise<FinalResult> {
         source: "ai",
       }));
       for (const i of aiIssues) emit("devils_advocate", "issue", i.problem, i);
+      lastReviewed = { planKey, aiIssues, summary };
     } catch (e) {
-      if (signal?.aborted) throw e;
+      if (signal?.aborted || e instanceof QuotaError) throw e;
       summary = "AI review unavailable this round; relying on rule checks.";
       emit("devils_advocate", "error", `AI review failed (${(e as Error).message}). Continuing with rule checks only.`);
     }
@@ -460,13 +477,21 @@ async function reviewLoop(ctx: LoopCtx): Promise<FinalResult> {
     for (const sec of fixSections) {
       check();
       const list = issues.filter((i) => i.section === sec && i.severity !== "minor");
+      // Overspend alone is arithmetic: fix it in code instead of spending a model call.
+      if (sec === "budget" && list.length > 0 && list.every((i) => i.source === "rule" && i.problem.startsWith("Overspend"))) {
+        const changes = enforceBudget(plan, input, r);
+        revisionLog.push(...changes);
+        for (const ch of changes) emit("system", "fix", `${ch.label}: ${ch.before} → ${ch.after}, ${ch.note}`, ch);
+        emit("system", "artifact", "Budget scaled to fit", structuredClone(plan));
+        continue;
+      }
       const targeted = [...new Set(list.map((i) => i.stepId).filter(Boolean))] as string[];
       const stepLines = bySection(sec)
         .filter((st) => targeted.length === 0 || targeted.includes(st.id))
         .map((st) => `${st.id}. ${st.title}: ${st.instructions}`)
         .join("\n");
       const user = `EVENT BRIEF\n${brief}\n\nSTEPS BEING REVISED\n${stepLines}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${SECTIONS.filter((x) => x !== sec)
-        .map((x) => `${x}: ${sectionJson(plan, x)}`)
+        .map((x) => `${x}: ${sectionSummary(plan, x)}`)
         .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${list.map((i) => `- ${i.id} [${i.severity}] ${i.problem} FIX: ${i.fix}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
       try {
         const res = applySection(sec, await callSection(sec, "workhorse_fix", user, signal), input);
@@ -482,7 +507,7 @@ async function reviewLoop(ctx: LoopCtx): Promise<FinalResult> {
         if (res.fixNotes.length) emit("workhorse", "message", res.fixNotes.slice(0, 4).join(" · "));
         else if (!changes.length) emit("workhorse", "message", `Revised ${sec}. ${res.note}`);
       } catch (e) {
-        if (signal?.aborted) throw e;
+        if (signal?.aborted || e instanceof QuotaError) throw e;
         emit("workhorse", "error", `Could not revise ${sec} (${(e as Error).message}); keeping the previous version.`);
       }
     }
@@ -606,7 +631,7 @@ async function whatIfInner(
     }));
     emit("mastermind", "message", mm.analysis || "Revision plan ready.");
   } catch (e) {
-    if (signal?.aborted) throw e;
+    if (signal?.aborted || e instanceof QuotaError) throw e;
     emit("mastermind", "error", `Mastermind failed (${(e as Error).message}). Re-balancing the budget only.`);
     steps = [];
   }
@@ -638,7 +663,7 @@ async function whatIfInner(
       emit("workhorse", "artifact", `Adjusted the ${sec}`, structuredClone(plan));
       for (const ch of changes.slice(0, 6)) emit("workhorse", "fix", `${ch.label}: ${ch.before} → ${ch.after}${ch.note ? `, ${ch.note}` : ""}`, ch);
     } catch (e) {
-      if (signal?.aborted) throw e;
+      if (signal?.aborted || e instanceof QuotaError) throw e;
       emit("workhorse", "error", `Could not adjust ${sec} (${(e as Error).message}); keeping the previous version.`);
     }
     mine.forEach((st) => {

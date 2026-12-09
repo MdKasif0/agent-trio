@@ -24,6 +24,11 @@ export function setRateLimitListener(fn: ((seconds: number) => void) | null) {
   onWait = fn;
 }
 
+/** Every model is out of its daily budget: callers should stop the run, not continue. */
+export class QuotaError extends Error {
+  name = "QuotaError";
+}
+
 /** Same-origin in the browser; tests can point it elsewhere. */
 export const AGENT_URL = { value: "/api/agent" };
 
@@ -44,17 +49,20 @@ async function post(
   maxTokens: number,
   signal?: AbortSignal,
 ): Promise<string> {
-  for (let attempt = 0; attempt < 5; attempt++) {
+  // The server already falls back across models, so a 429 here means every model is busy:
+  // retry at most twice, and not at all when the daily quota is gone.
+  for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch(AGENT_URL.value, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role, messages, temperature, maxTokens }),
       signal,
     });
-    const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string; retryAfter?: number };
+    const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string; retryAfter?: number; quota?: string };
     if (res.ok && typeof data.text === "string") return data.text;
+    if (data.quota === "daily") throw new QuotaError(data.error || "Today's AI quota is used up.");
     // back off on rate limits / transient provider errors
-    if ((res.status === 429 || res.status >= 500) && attempt < 4) {
+    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
       const wait = data.retryAfter ? Math.min(data.retryAfter, 20) * 1000 : 2000 * (attempt + 1);
       onWait?.(Math.round(wait / 1000));
       await sleep(wait, signal);

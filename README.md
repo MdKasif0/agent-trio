@@ -58,6 +58,7 @@ Impossible briefs are handled honestly: **₹2,000 for 100 guests** is flagged u
 - **Exports** — Copy as Markdown, Download `.ics` (schedule into your calendar), Download JSON, Print / Save PDF as a clean one-page A4 plan.
 - **Indian context by default** — ₹ with Indian grouping (₹1,25,000), four Indian presets (college fest, workshop, birthday, wedding reception), no invented vendor names or phone numbers.
 - **Paper & Ink design** — a warm, editorial design system with light and dark themes (follows your system setting, no flash on load), agent colours instead of generic "AI" gradients, and small, purposeful micro-interactions that respect reduced-motion. Spec in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
+- **Light on the API** — identical agent requests are answered from a server cache (re-running a preset costs nothing), a rate-limited model falls back to another Groq model with its own quota, plain overspend is fixed in code instead of by another model call, an unchanged plan is not re-reviewed, and fix prompts carry short summaries instead of full JSON. When the free daily quota is gone the app says so once instead of retrying.
 - **Robust** — Cancel any time, retry on errors, rate-limit back-off, last plan saved locally, responsive down to 375 px, keyboard-accessible controls.
 
 ## Screenshots
@@ -99,6 +100,7 @@ npm run e2e       # every preset x2 + edge cases through the real loop (needs np
 | `GROQ_MODEL_WORKHORSE` | Model for Workhorse drafts | `openai/gpt-oss-20b` |
 | `GROQ_MODEL_FIXER` | Model for Workhorse fixes | `openai/gpt-oss-120b` |
 | `GROQ_MODEL_ADVOCATE` | Model for Devil's Advocate | `openai/gpt-oss-20b` |
+| `GROQ_FALLBACK_MODELS` | Models tried in order when one is rate-limited (each has its own Groq quota) | `qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b` |
 
 ## How it was built
 

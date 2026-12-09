@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
-import { completeJSON, MODELS, TEMPERATURES } from "@/lib/llm";
+import { allExhausted, availableModels, completeJSON, isRateLimit, markExhausted, modelChain, MODELS, TEMPERATURES } from "@/lib/llm";
 import { DEVILS_ADVOCATE_SYSTEM, MASTERMIND_SYSTEM, WORKHORSE_FIX_SYSTEM, WORKHORSE_SYSTEM } from "@/lib/prompts";
 
 // Only these four agent personas can be called: this route is not an open LLM proxy.
@@ -41,6 +42,29 @@ function rateLimited(ip: string): number {
   return 0;
 }
 
+// Small in-memory cache: an identical agent request (same role, same messages) gets the
+// same answer without another model call. Presets re-run by several visitors are free,
+// and because each step's input depends on the previous answers, a cached run replays
+// end to end. Bounded and short-lived; per server instance.
+const CACHE_TTL_MS = 6 * 60 * 60_000;
+const CACHE_MAX = 300;
+const cache = new Map<string, { text: string; model: string; at: number }>();
+function cacheGet(key: string) {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL_MS) {
+    cache.delete(key);
+    return null;
+  }
+  cache.delete(key); // refresh LRU position
+  cache.set(key, hit);
+  return hit;
+}
+function cacheSet(key: string, text: string, model: string) {
+  cache.set(key, { text, model, at: Date.now() });
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+}
+
 export async function POST(request: Request) {
   const ip =
     request.headers.get("x-nf-client-connection-ip") ||
@@ -67,20 +91,46 @@ export async function POST(request: Request) {
   }
   const { role, messages, maxTokens } = parsed.data;
 
+  const key = createHash("sha256").update(JSON.stringify([role, maxTokens ?? 3000, messages])).digest("hex");
+  const cached = cacheGet(key);
+  if (cached) return Response.json({ text: cached.text, model: cached.model, cached: true });
+
+  const DAILY = { error: "Today's free AI quota is used up. Please try again later.", quota: "daily" };
+  if (allExhausted(modelChain(MODELS[role]))) return Response.json(DAILY, { status: 429 });
+
   try {
-    const model = MODELS[role];
-    const text = await completeJSON([{ role: "system", content: SYSTEM_PROMPTS[role] }, ...messages], {
-      model,
-      temperature: TEMPERATURES[role],
-      maxTokens: maxTokens ?? 3000,
-    });
-    return Response.json({ text, model });
+    // Try the agent's own model first; if Groq rate-limits it (per minute or per day),
+    // move on to the next model, which has its own separate budget.
+    const chain = availableModels(modelChain(MODELS[role]));
+    let lastErr: unknown;
+    for (const model of chain) {
+      try {
+        const text = await completeJSON([{ role: "system", content: SYSTEM_PROMPTS[role] }, ...messages], {
+          model,
+          temperature: TEMPERATURES[role],
+          maxTokens: maxTokens ?? 3000,
+        });
+        cacheSet(key, text, model);
+        return Response.json({ text, model, fallback: model !== MODELS[role] });
+      } catch (e) {
+        lastErr = e;
+        if (!isRateLimit(e)) throw e;
+        markExhausted(model, e);
+        console.warn("agent route: rate-limited, trying next model:", role, model, (e as Error).message?.slice(0, 160));
+      }
+    }
+    throw lastErr;
   } catch (e) {
     // Never forward the key or raw provider errors to the client: log them, return a safe message.
     const err = e as { status?: number; message?: string; headers?: Headers };
     const tooLarge = err.message?.includes("Request too large");
     const status = tooLarge ? 413 : err.status === 429 ? 429 : 502;
     const retryAfter = err.headers?.get?.("retry-after");
+    // Every model is out of its daily budget: tell the browser not to keep retrying.
+    if (err.status === 429 && allExhausted(modelChain(MODELS[role]))) {
+      console.error("agent route: all models over their daily limit", role);
+      return Response.json(DAILY, { status: 429 });
+    }
     const msg = tooLarge
       ? "This request is larger than the AI provider's per-minute limit for this model."
       : err.status === 429

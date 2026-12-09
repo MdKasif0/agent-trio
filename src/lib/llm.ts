@@ -22,6 +22,52 @@ export const TEMPERATURES = {
 } as const;
 export const MODEL = MODELS.mastermind;
 
+/**
+ * Models to try, in order, when a model is rate-limited. Groq limits are per model
+ * (per minute and per day), so another model has its own untouched budget.
+ * Override with GROQ_FALLBACK_MODELS="model-a,model-b".
+ */
+export const FALLBACK_MODELS = (env.GROQ_FALLBACK_MODELS || "qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b")
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
+
+/** The primary model first, then each fallback once. */
+export function modelChain(primary: string): string[] {
+  return [...new Set([primary, ...FALLBACK_MODELS])];
+}
+
+// Models whose daily budget ran out, and when to try them again (per server instance).
+const exhaustedUntil = new Map<string, number>();
+
+/** Is this provider error a rate limit that another model could avoid? */
+export function isRateLimit(e: unknown): boolean {
+  const err = e as { status?: number; message?: string };
+  return err?.status === 429 || err?.status === 413 || /rate limit|Request too large/i.test(err?.message ?? "");
+}
+
+/** Remember a model that hit its daily limit so later calls skip it straight away. */
+export function markExhausted(model: string, e: unknown) {
+  const msg = (e as { message?: string })?.message ?? "";
+  if (!/per day|\(TPD\)|\(RPD\)/i.test(msg)) return; // per-minute limits clear on their own
+  const m = /try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i.exec(msg);
+  const secs = m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 600;
+  exhaustedUntil.set(model, Date.now() + Math.max(30, secs) * 1000);
+}
+
+/** True when every model in the chain hit its daily limit. */
+export function allExhausted(chain: string[]): boolean {
+  const now = Date.now();
+  return chain.every((m) => (exhaustedUntil.get(m) ?? 0) > now);
+}
+
+/** Models from the chain that are worth trying now (always at least the last one). */
+export function availableModels(chain: string[]): string[] {
+  const now = Date.now();
+  const ok = chain.filter((m) => (exhaustedUntil.get(m) ?? 0) <= now);
+  return ok.length ? ok : chain.slice(-1);
+}
+
 let client: Groq | null = null;
 function groq(): Groq {
   if (!process.env.GROQ_API_KEY) {

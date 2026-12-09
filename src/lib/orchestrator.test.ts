@@ -169,6 +169,47 @@ describe("runTrio", () => {
     expect(result.verified).toBe(true); // rules pass, nothing critical
   });
 
+  it("fixes a plain overspend in code instead of calling the Workhorse", async () => {
+    const over = { ...BUDGET, lines: [...BUDGET.lines, { category: "Photographer", amount: 4000 }] }; // ₹22,000 > ₹20,000
+    const { calls } = mockAgents([APPROVE]);
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      if (body.role === "workhorse" && body.messages[0].content.includes("BUDGET SECTION")) {
+        calls.push("workhorse");
+        return new Response(JSON.stringify({ text: JSON.stringify(over), model: "mock" }), { status: 200 });
+      }
+      return original(url, init);
+    });
+    const result = await runTrio(input, () => {});
+    expect(calls).not.toContain("workhorse_fix");
+    expect(result.revisionLog.some((r) => r.by === "system" && r.label === "Total planned")).toBe(true);
+    const total = result.plan.budget.lines.reduce((n, l) => n + l.amount, 0) + result.plan.budget.reserve;
+    expect(total).toBeLessThanOrEqual(input.budget);
+  });
+
+  it("reuses the last review instead of calling the Devil's Advocate when a fix changed nothing", async () => {
+    const { calls } = mockAgents([REVISE, REVISE, REVISE], { fixBudget: BUDGET });
+    const events: AgentEvent[] = [];
+    await runTrio(input, (e) => events.push(e));
+    expect(calls.filter((c) => c === "devils_advocate")).toHaveLength(1);
+    expect(events.some((e) => e.text.includes("previous review still stands"))).toBe(true);
+  });
+
+  it("stops the whole run when the daily AI quota is used up", async () => {
+    const { calls } = mockAgents([APPROVE]);
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (JSON.parse(String(init.body)).role === "devils_advocate") {
+        calls.push("devils_advocate");
+        return new Response(JSON.stringify({ error: "Today's free AI quota is used up.", quota: "daily" }), { status: 429 });
+      }
+      return original(url, init);
+    });
+    await expect(runTrio(input, () => {})).rejects.toThrow(/quota/);
+    expect(calls.filter((c) => c === "devils_advocate")).toHaveLength(1); // no retries
+  });
+
   it("stops when cancelled", async () => {
     mockAgents([APPROVE]);
     const ctrl = new AbortController();

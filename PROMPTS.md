@@ -239,6 +239,30 @@ use anthropic design skill to make the app ui/ux like a million dollar startup w
 
 ---
 
+### Step 14 — Model fallback
+**Purpose:** keep the app working when a Groq model runs out of its free daily tokens.
+
+````text
+Yes, add fallback
+````
+
+(Answer to the lead AI's question "Should I add fallback Groq models for when the daily limit runs out?", asked after both gpt-oss models hit Groq's 200k tokens-per-day limit.)
+
+**How it was applied:** `/api/agent` tries the agent's model, then `GROQ_FALLBACK_MODELS` (default `qwen/qwen3.8-27b`, then the other gpt-oss model). A model that hit its daily limit is skipped until Groq says it resets. When every model is out, the route answers `quota: "daily"` without calling Groq, and the browser stops the run with a clear message.
+
+---
+
+### Step 15 — Fewer API requests
+**Purpose:** cut how many model calls and tokens each plan uses.
+
+````text
+its using a lot of api request. optimise it
+````
+
+**How it was applied:** server cache for identical agent requests (a repeated preset replays for free); browser retries on 429 cut from 4 to 2 and none on a used-up daily quota; plain overspend fixed in code (`enforceBudget`) instead of a Workhorse call; the Devil's Advocate is not called again when a fix round left the plan unchanged; draft and fix prompts send one-line summaries of the other sections instead of their full JSON. New tests count the calls (`orchestrator.test.ts`, `api/agent/route.test.ts`).
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).
