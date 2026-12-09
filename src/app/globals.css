@@ -833,7 +833,7 @@ html.theme-switching *::after {
     content: "";
     position: absolute;
     inset: -3px;
-    border-radius: 10px;
+    border-radius: 14px;
     border: 1.5px solid var(--agent);
     animation: wr-ripple 1.6s var(--ease-out) infinite;
   }

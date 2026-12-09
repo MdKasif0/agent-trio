@@ -1,3 +1,4 @@
+import AgentIcon from "@/components/AgentIcons";
 type Agent = {
   id: "mastermind" | "workhorse" | "devils_advocate";
   number: string;
@@ -76,7 +77,7 @@ export default function HowItWorks() {
                 aria-hidden="true"
                 className={`flex h-8 w-8 items-center justify-center rounded-lg text-[11px] font-semibold ${agent.avatarClass}`}
               >
-                {agent.initials}
+                <AgentIcon agent={agent.id} className="h-[18px] w-[18px]" />
               </span>
             </div>
             <h3 className="h2 mt-4">{agent.name}</h3>

@@ -12,6 +12,7 @@ import type {
   RoundInfo,
   Section,
 } from "@/lib/types";
+import AgentIcon from "@/components/AgentIcons";
 
 interface AgentMeta {
   id: AgentName;
@@ -309,9 +310,9 @@ function AgentStatusCards({
             <div className="flex flex-col items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className={`agent-avatar flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold ${agent.avatarClass}`}
+                className={`agent-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${agent.avatarClass}`}
               >
-                {agent.initials}
+                <AgentIcon agent={agent.id} className="h-5 w-5" />
               </span>
               <div className="min-w-0">
                 <h3 className="text-[13px] font-semibold leading-snug text-ink">{agent.name}</h3>

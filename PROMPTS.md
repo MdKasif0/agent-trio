@@ -326,6 +326,17 @@ make the war room look absolute mind blowing and top notch. think harder use ski
 
 ---
 
+### Step 21 — Agent icons and light by default
+**Purpose:** replace the MM / WH / DA initials with professional SVG icons based on each agent's job, and open the site in the light theme.
+
+````text
+ok the time has been extended. instead of MM,WH,DA use professional svg based on their tasks. also make light theme as the default theme when the user opens the website.
+````
+
+**How it was applied:** new `src/components/AgentIcons.tsx` with three line icons in one style (24×24, 1.75 stroke, agent colour): Mastermind is a plan graph of steps and their dependencies, Workhorse is stacked building blocks, Devil's Advocate is a magnifier that has found a problem. Used in the war room cards (now 36 px avatars) and the How-it-works section. The pre-paint theme script now starts in light unless the visitor has picked dark before.
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).

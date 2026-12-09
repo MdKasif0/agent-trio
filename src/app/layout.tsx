@@ -55,8 +55,8 @@ export const viewport: Viewport = {
   ],
 };
 
-// Runs before paint so the saved / system theme never flashes.
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("agent-trio:theme");if(t!=="light"&&t!=="dark"){t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="light"}})()`;
+// Runs before paint so the theme never flashes. Light by default; a saved choice wins.
+const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("agent-trio:theme");if(t!=="light"&&t!=="dark"){t="light"}document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="light"}})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
