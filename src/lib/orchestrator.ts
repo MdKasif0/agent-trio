@@ -1,7 +1,7 @@
 // The Agent Trio loop: Mastermind plans -> Workhorse executes -> Devil's Advocate audits -> fixes go back.
 
 import { z } from "zod";
-import { chatJSON } from "./agentClient";
+import { chatJSON, setRateLimitListener } from "./agentClient";
 import { BUDGET_FORMAT, CHECKLIST_FORMAT, SCHEDULE_FORMAT, describeEvent } from "./prompts";
 import type {
   AgentEvent,
@@ -159,6 +159,15 @@ function issueKey(i: Pick<Issue, "section" | "problem">) {
 
 // ---------- orchestrator ----------
 export async function runAgentTrio(input: EventInput, emit: Emit): Promise<FinalResult> {
+  setRateLimitListener((sec) => emit("system", "message", `AI provider rate limit hit — waiting ${sec}s and retrying…`));
+  try {
+    return await runInner(input, emit);
+  } finally {
+    setRateLimitListener(null);
+  }
+}
+
+async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
   const left = daysUntil(input.date);
   const brief = describeEvent(input, left);
 
@@ -265,16 +274,20 @@ export async function runAgentTrio(input: EventInput, emit: Emit): Promise<Final
     // 4. WORKHORSE fixes only the flagged sections (in parallel)
     const fixSections = [...new Set(blocking.map((i) => i.section))];
     emit("workhorse", "revision", `Fixing ${fixSections.join(", ")} based on ${blocking.length} issue(s)…`, blocking);
-    const fixes = await Promise.all(
-      fixSections.map(async (sec) => {
+    // Sequential, not parallel: keeps us under the provider's tokens-per-minute limit.
+    const fixes: { sec: Section; res: { plan: Partial<EventPlan>; note: string } }[] = [];
+    for (const sec of fixSections) {
+      fixes.push(
+        await (async () => {
         const list = issues.filter((i) => i.section === sec);
         const user = `EVENT BRIEF\n${brief}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${(["schedule", "budget", "checklist"] as Section[])
           .filter((x) => x !== sec)
           .map((x) => `${x}: ${sectionJson(plan, x)}`)
           .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${list.map((i) => `- [${i.severity}] ${i.problem} FIX: ${i.fix}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
         return { sec, res: applySection(sec, await callSection(sec, "workhorse_fix", user), input) };
-      }),
-    );
+        })(),
+      );
+    }
     for (const { sec, res } of fixes) {
       Object.assign(plan, res.plan);
       steps.filter((s) => s.section === sec).forEach((s) => (s.status = "revised"));

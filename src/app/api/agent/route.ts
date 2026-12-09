@@ -1,4 +1,4 @@
-import { completeJSON, MODEL, type ChatMessage } from "@/lib/llm";
+import { completeJSON, MODEL, WORKER_MODEL, type ChatMessage } from "@/lib/llm";
 import { DEVILS_ADVOCATE_SYSTEM, MASTERMIND_SYSTEM, WORKHORSE_FIX_SYSTEM, WORKHORSE_SYSTEM } from "@/lib/prompts";
 
 // Only these four agent personas can be called: this route is not an open LLM proxy.
@@ -33,14 +33,17 @@ export async function POST(request: Request) {
   }
 
   try {
+    const model = body.role === "workhorse" || body.role === "workhorse_fix" ? WORKER_MODEL : MODEL;
     const text = await completeJSON([{ role: "system", content: system }, ...messages], {
+      model,
       temperature: typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.4,
       maxTokens: typeof body.maxTokens === "number" ? body.maxTokens : 4096,
     });
-    return Response.json({ text, model: MODEL });
+    return Response.json({ text, model });
   } catch (e) {
     const err = e as { status?: number; message?: string };
     const status = err.status === 429 ? 429 : 502;
+    const retryAfter = (e as { headers?: Headers }).headers?.get?.("retry-after");
     const msg =
       err.status === 429
         ? "The AI provider is rate-limiting us. Wait a few seconds and try again."
@@ -48,6 +51,6 @@ export async function POST(request: Request) {
           ? "Server is missing its GROQ_API_KEY."
           : "The AI provider returned an error.";
     console.error("agent route error:", err.status, err.message);
-    return Response.json({ error: msg }, { status });
+    return Response.json({ error: msg, retryAfter: retryAfter ? Number(retryAfter) : undefined }, { status });
   }
 }

@@ -18,18 +18,26 @@ function extractJson(text: string): unknown {
   }
 }
 
+/** Optional hook so the UI can show "waiting for rate limit" messages. */
+let onWait: ((seconds: number) => void) | null = null;
+export function setRateLimitListener(fn: ((seconds: number) => void) | null) {
+  onWait = fn;
+}
+
 async function post(role: AgentRole, messages: Msg[], temperature: number, maxTokens: number): Promise<string> {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const res = await fetch("/api/agent", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role, messages, temperature, maxTokens }),
     });
-    const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+    const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string; retryAfter?: number };
     if (res.ok && typeof data.text === "string") return data.text;
     // back off on rate limits / transient provider errors
-    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
-      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+    if ((res.status === 429 || res.status >= 500) && attempt < 4) {
+      const wait = data.retryAfter ? Math.min(data.retryAfter, 20) * 1000 : 2000 * (attempt + 1);
+      onWait?.(Math.round(wait / 1000));
+      await new Promise((r) => setTimeout(r, wait));
       continue;
     }
     throw new Error(data.error || `Agent call failed (${res.status})`);
