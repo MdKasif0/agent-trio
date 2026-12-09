@@ -11,10 +11,40 @@ const instrumentSerif = Instrument_Serif({
   style: ["normal", "italic"],
 });
 
+const DEFAULT_SITE_URL = "https://agent-trio-42869542682.asia-south1.run.app";
+
+function resolveSiteUrl(): URL {
+  const candidate = process.env.NEXT_PUBLIC_SITE_URL || process.env.URL;
+  if (candidate) {
+    try {
+      return new URL(candidate);
+    } catch {
+      /* fall back to primary deployment URL */
+    }
+  }
+  return new URL(DEFAULT_SITE_URL);
+}
+
+const TITLE = "Agent Trio — AI Event Planner";
+const DESCRIPTION =
+  "Three AI agents — Mastermind, Workhorse and Devil's Advocate — plan your event's schedule, budget and checklist, then check each other's work.";
+
 export const metadata: Metadata = {
-  title: "Agent Trio — AI Event Planner",
-  description:
-    "Three AI agents — Mastermind, Workhorse and Devil's Advocate — plan your event's schedule, budget and checklist, then check each other's work.",
+  metadataBase: resolveSiteUrl(),
+  title: TITLE,
+  description: DESCRIPTION,
+  openGraph: {
+    type: "website",
+    siteName: "Agent Trio",
+    title: TITLE,
+    description: DESCRIPTION,
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: DESCRIPTION,
+  },
 };
 
 export const viewport: Viewport = {

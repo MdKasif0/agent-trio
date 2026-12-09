@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AgentFeed from "@/components/AgentFeed";
 import HowItWorks from "@/components/HowItWorks";
@@ -66,13 +67,18 @@ function Icon({ d, size = 15 }: { d: React.ReactNode; size?: number }) {
   );
 }
 
-function Logo() {
+function Logo({ eager = false }: { eager?: boolean }) {
   return (
-    <span className="flex items-center gap-2.5" aria-hidden="true">
-      <span className="grid grid-cols-3 gap-[3px] rounded-[9px] bg-inverse p-[6px] shadow-card">
-        <span className="h-[5px] w-[5px] rounded-full bg-mm" />
-        <span className="h-[5px] w-[5px] rounded-full bg-wh" />
-        <span className="h-[5px] w-[5px] rounded-full bg-da" />
+    <span className="flex items-center gap-2.5">
+      <span className="relative h-7 w-7 shrink-0 overflow-hidden rounded-[7px] ring-1 ring-line shadow-card">
+        <Image
+          src="/logo.png"
+          alt=""
+          width={28}
+          height={28}
+          loading={eager ? "eager" : "lazy"}
+          className="h-full w-full object-cover"
+        />
       </span>
       <span className="text-[15px] font-semibold tracking-[-0.01em]">Agent Trio</span>
     </span>
@@ -289,7 +295,7 @@ export default function Home() {
         >
           <nav className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between px-4 sm:px-6" aria-label="Main">
             <a href="#top" className="rounded-lg" aria-label="Agent Trio, back to top">
-              <Logo />
+              <Logo eager />
             </a>
             <div className="flex items-center gap-1 sm:gap-2">
               <a href="#how" className="btn btn-ghost btn-sm hidden sm:inline-flex">
