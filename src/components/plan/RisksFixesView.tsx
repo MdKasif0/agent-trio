@@ -89,7 +89,7 @@ export default function RisksFixesView({ result }: { result: FinalResult }) {
           </span>
           <div className="min-w-0">
             <p className={`text-[20px] font-semibold tracking-[-0.01em] ${verified ? "text-ok" : "text-warn"}`}>
-              {verified ? "Verified ✓" : "Needs attention"}
+              {verified ? "Verified" : "Needs attention"}
             </p>
             <p className="mt-1 text-[14px] text-ink-2">
               {verified

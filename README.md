@@ -197,6 +197,12 @@ pie showData
 - **Live-Filling Plan Views** — Schedule timeline (with flagged slot highlights), interactive SVG Budget donut + table, and T-minus Checklist buckets (`T-30+`, `T-7`, `T-1`, `Event day`).
 - **Risks & Fixes Audit Report** — Every finding grouped by round, labeled by source (`Rule check` vs `AI review`), with resolution status and exact revision diffs.
 - **What-If Re-Planner** — Interactive sliders (`-30%..+30%` budget, `-30%..+50%` guests) patch the existing plan instead of discarding work.
+- **Speak Your Event** — Tap the mic and say *"Birthday for 30 kids in Pune, ₹20,000, next Saturday from 4 to 8 pm"*: the browser's speech recognition hears it and a parser in code (no AI call) fills the type, guests, city, budget (₹, k, lakh), date and times.
+- **Disaster Drills** — One-click problems (rain, caterer cancels, +50 guests, power cut, sponsor pulls out, chief guest late): the Trio re-plans the *current* plan live and the result reads "survived drill".
+- **Readiness Score** — An animated 0–100 dial computed in code from the finished plan: budget health, timing buffers, risks covered and essentials (25 points each).
+- **Where the Money Goes** — An animated flow chart from the total budget into every category, with the contingency reserve highlighted.
+- **Take It With You** — A countdown ("12 days to go · 3 tasks due this week"), a share link + QR code that opens a phone-friendly day-of page (the plan lives inside the link, nothing is stored), and a WhatsApp-ready checklist.
+- **Celebrates Verified** — A small confetti burst in the brand colours when a plan earns Verified (off under reduced motion).
 - **One-Click Exports** — Copy Markdown, download calendar `.ics` (`VEVENT` per schedule slot), download JSON, or Print / Save as a clean A4 one-page PDF.
 - **Indian Context by Default** — Indian Rupee formatting (`₹1,25,000`), four presets (*College fest*, *Workshop*, *Birthday party*, *Wedding reception*), zero invented vendor names or phone numbers.
 - **Paper & Ink Design System** — Warm editorial light & dark themes (no flash on load, reduced-motion aware), documented in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).

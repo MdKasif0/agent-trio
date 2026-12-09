@@ -11,6 +11,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import WhatIfPanel from "@/components/WhatIfPanel";
 import DrillPanel from "@/components/DrillPanel";
 import TakeItWithYou from "@/components/TakeItWithYou";
+import UiIcon from "@/components/Icons";
 import ReadinessDial from "@/components/ReadinessDial";
 import type { Drill } from "@/lib/drills";
 import BudgetView from "@/components/plan/BudgetView";
@@ -20,6 +21,7 @@ import ScheduleView from "@/components/plan/ScheduleView";
 import { planToICS, planToJSON, planToMarkdown } from "@/lib/exportPlan";
 import { formatCount, formatMoney } from "@/lib/format";
 import { runTrio, runWhatIf, type WhatIfChange } from "@/lib/orchestrator";
+import { confettiBurst } from "@/lib/confetti";
 import type { AgentEvent, EventInput, EventPlan, FinalResult, Issue, ReviewResult, RoundInfo } from "@/lib/types";
 
 // The form reads today's date, so it renders in the browser only (no prerender mismatch).
@@ -239,6 +241,14 @@ export default function Home() {
       const final = await run((e) => setEvents((prev) => appendAgentEvent(prev, e)), ctrl.signal);
       setResult(final);
       setInput(final.input);
+      if (final.verified) {
+        // Celebrate from the Verified badge once it has rendered.
+        window.setTimeout(() => {
+          const r = document.querySelector("[data-verified-chip]")?.getBoundingClientRect();
+          const visible = r && r.top > 0 && r.bottom < window.innerHeight;
+          confettiBurst(visible ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : undefined);
+        }, 250);
+      }
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(final));
       } catch {
@@ -525,8 +535,12 @@ export default function Home() {
                       <h2 id="plan-h" className="h2 mt-1 flex flex-wrap items-center gap-2">
                         {result ? "Your plan" : running ? "Plan in progress" : "Plan"}
                         {result && (
-                          <span className={`chip animate-pop ${result.verified ? "chip-ok" : "chip-warn"}`}>
-                            {result.verified ? "Verified ✓" : "Needs attention"}
+                          <span
+                            data-verified-chip={result.verified || undefined}
+                            className={`chip animate-pop inline-flex items-center gap-1 ${result.verified ? "chip-ok" : "chip-warn"}`}
+                          >
+                            {result.verified ? <UiIcon name="check" className="h-3 w-3" strokeWidth={2.5} /> : null}
+                            {result.verified ? "Verified" : "Needs attention"}
                           </span>
                         )}
                         {running && <span className="spinner text-ink-3" aria-label="Working" />}

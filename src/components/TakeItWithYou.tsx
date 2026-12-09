@@ -1,6 +1,7 @@
 "use client";
 
 import QRCode from "qrcode";
+import Icon from "@/components/Icons";
 import { useEffect, useMemo, useState } from "react";
 import { countdown, countdownLabel, encodeShare, whatsappChecklist } from "@/lib/share";
 import type { FinalResult } from "@/lib/types";
@@ -101,7 +102,10 @@ export default function TakeItWithYou({ result }: { result: FinalResult }) {
               )}
             </button>
             <div className="min-w-0">
-              <h3 className="text-[14px] font-semibold text-ink">📱 Day-of plan on any phone</h3>
+              <h3 className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+                <span className="kit-icon"><Icon name="phone" className="h-4 w-4" /></span>
+                Day-of plan on any phone
+              </h3>
               <p className="mt-1 text-[12.5px] leading-relaxed text-ink-3">
                 Scan or send the link. The whole plan lives inside the link, so nothing is stored on a server. Tap the code to
                 enlarge it.
@@ -111,27 +115,46 @@ export default function TakeItWithYou({ result }: { result: FinalResult }) {
           <div className="mt-3 flex gap-2">
             <input readOnly value={link ?? "Creating link…"} aria-label="Share link" onFocus={(e) => e.currentTarget.select()} className="input h-9 min-w-0 flex-1 font-mono text-[12px]" />
             <button type="button" disabled={!link} onClick={() => void share()} className="btn btn-primary btn-sm h-9 shrink-0">
-              {copied === "link" ? "Copied ✓" : "Share"}
+              {copied === "link" ? (
+                <>
+                  <Icon name="check" className="h-3.5 w-3.5" strokeWidth={2.25} /> Copied
+                </>
+              ) : (
+                <>
+                  <Icon name="share" className="h-3.5 w-3.5" /> Share
+                </>
+              )}
             </button>
           </div>
           {link ? (
             <a href={link} target="_blank" rel="noreferrer" className="mt-2 inline-block text-[12.5px] font-medium text-brand-accent underline-offset-4 hover:underline">
-              Preview the shared page ↗
+              Preview the shared page <Icon name="external" className="inline h-3 w-3 align-[-1px]" />
             </a>
           ) : null}
         </div>
 
         {/* WhatsApp checklist */}
         <div className="flex min-w-0 flex-col rounded-xl border border-line bg-raised p-4">
-          <h3 className="text-[14px] font-semibold text-ink">💬 Checklist for the group chat</h3>
+          <h3 className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+            <span className="kit-icon kit-icon-ok"><Icon name="chat" className="h-4 w-4" /></span>
+            Checklist for the group chat
+          </h3>
           <p className="mt-1 text-[12.5px] text-ink-3">The final week, the day before and event day — formatted for WhatsApp.</p>
           <pre className="wa-preview mt-3 max-h-36 flex-1 overflow-y-auto whitespace-pre-wrap rounded-lg p-3 text-[12px] leading-relaxed">{wa}</pre>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => void copy(wa, "wa")} className="btn btn-primary btn-sm">
-              {copied === "wa" ? "Copied ✓" : "Copy for WhatsApp"}
+              {copied === "wa" ? (
+                <>
+                  <Icon name="check" className="h-3.5 w-3.5" strokeWidth={2.25} /> Copied
+                </>
+              ) : (
+                <>
+                  <Icon name="copy" className="h-3.5 w-3.5" /> Copy for WhatsApp
+                </>
+              )}
             </button>
             <a href={`https://wa.me/?text=${encodeURIComponent(wa)}`} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
-              Open WhatsApp ↗
+              Open WhatsApp <Icon name="external" className="h-3.5 w-3.5" />
             </a>
           </div>
         </div>

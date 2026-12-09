@@ -1,5 +1,6 @@
 "use client";
 
+import BudgetFlow from "./BudgetFlow";
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { formatCount, formatMoney, formatPercent } from "@/lib/format";
 import type { BudgetPlan } from "@/lib/types";
@@ -520,6 +521,8 @@ export default function BudgetView({
         setHoveredIndex={setHoveredIndex}
         mounted={mounted}
       />
+
+      <BudgetFlow budget={budget} />
 
       <div className="card animate-enter p-5 sm:p-6" style={{ animationDelay: "175ms" }}>
         <div className="flex flex-wrap items-center justify-between gap-2">

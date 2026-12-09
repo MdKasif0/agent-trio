@@ -378,6 +378,27 @@ add Useful after planning:
 
 ---
 
+### Step 25 — Voice input, budget flow, Verified confetti, SVG icons, polish
+**Purpose:** add four more features and polish the recent ones.
+
+````text
+Polish this and polish the recent new updates too: 
+
+10. Speak your event. Press the mic and say "Birthday for 30 kids in Pune, ₹20,000", and the form fills itself using the browser's speech recognition. ~20 min.
+11. Budget flow chart. An animated diagram showing the money flowing into each category, with the reserve highlighted. ~20 min
+12. Celebration when Verified. A small confetti burst in the brand colour when a plan earns Verified ✓, switched off for people who turn on "reduce motion". ~5 min
+13. replace emojis with custom premium svg.
+````
+
+**How it was applied:**
+- **Voice:** `VoiceBrief` uses the browser's Web Speech API (en-IN, live transcript, listening ring and level bars, clear messages when the mic is blocked; hidden where unsupported). `src/lib/voice.ts` parses the transcript in code — event type, guests ("30 kids"), budget (₹, Rs, rupees, k, thousand, lakh, crore), city (Indian city list or "in <Name>"), date (today/tomorrow/next Saturday/21st February/in 2 weeks) and times (4 to 8 pm, at 7 pm). Filled fields flash; the transcript is kept in Notes for the agents. 4 parser tests.
+- **Budget flow:** `BudgetFlow` draws a Sankey-style SVG from the total budget into every category, sorted by size, with the reserve hatched in the brand colour, unallocated money shown faded, labels that never overlap, flowing dashes along each ribbon, hover to focus one category, and an accessible summary.
+- **Confetti:** `src/lib/confetti.ts` bursts 70 DOM pieces (brand + agent colours, no library) from the Verified badge when a run ends Verified; skipped under prefers-reduced-motion.
+- **Icons:** `src/components/Icons.tsx`, one line style shared with the agent icons, replaces the drill emojis and the share-card emojis, and an SVG check replaces the ✓ glyph in the Verified badge. The WhatsApp message keeps emojis on purpose: it is plain text for WhatsApp, where SVG can't be sent.
+- **Polish:** drill cards get icon tiles that fill red on hover, a "Run →" hint, staggered entry and a "Re-planning…" state; the share card gets icon tiles and icon buttons; README features updated.
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).

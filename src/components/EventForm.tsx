@@ -4,6 +4,8 @@ import { useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "
 import { formatCount, formatMoney, localDateOffset } from "@/lib/format";
 import { PRESETS } from "@/lib/presets";
 import type { EventInput } from "@/lib/types";
+import type { SpokenEvent } from "@/lib/voice";
+import VoiceBrief from "@/components/VoiceBrief";
 
 type FormValues = {
   eventType: string;
@@ -58,6 +60,7 @@ export default function EventForm({
   const [values, setValues] = useState<FormValues>(createInitialValues);
   const [errors, setErrors] = useState<FormErrors>({});
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
+  const [filled, setFilled] = useState<Set<FormField>>(() => new Set());
   const today = localDateOffset(0);
   const budgetAmount = Number(values.budget);
   const budgetPreview =
@@ -77,6 +80,34 @@ export default function EventForm({
       }
       return next;
     });
+  }
+
+  function applyVoice(fields: SpokenEvent, transcript: string) {
+    const changed = new Set<FormField>();
+    setValues((cur) => {
+      const next = { ...cur };
+      const put = (k: FormField, v: string | number | undefined) => {
+        if (v === undefined || v === "") return;
+        next[k] = String(v);
+        changed.add(k);
+      };
+      put("eventType", fields.eventType);
+      put("date", fields.date && fields.date >= today ? fields.date : undefined);
+      put("budget", fields.budget);
+      put("guests", fields.guests);
+      put("city", fields.city);
+      put("startTime", fields.startTime);
+      put("endTime", fields.endTime);
+      const spoken = `Spoken brief: "${transcript}"`;
+      if (!cur.notes.includes(spoken)) next.notes = [cur.notes.trim(), spoken].filter(Boolean).join("\n");
+      return next;
+    });
+    setSelectedPreset(null);
+    setErrors({});
+    window.setTimeout(() => {
+      setFilled(new Set(changed));
+      window.setTimeout(() => setFilled(new Set()), 1600);
+    }, 0);
   }
 
   function applyPreset(preset: (typeof presets)[number]) {
@@ -163,6 +194,7 @@ export default function EventForm({
 
   return (
     <section aria-label="Event details form">
+      <VoiceBrief disabled={disabled} onParsed={applyVoice} />
       <div className="mb-3">
         <p className="text-[13px] text-ink-3">Start from a preset, or describe your own event below.</p>
       </div>
@@ -205,6 +237,7 @@ export default function EventForm({
               </label>
               <input
                 id="eventType"
+                data-filled={filled.has("eventType") || undefined}
                 name="eventType"
                 type="text"
                 list="event-type-suggestions"
@@ -231,6 +264,7 @@ export default function EventForm({
               </label>
               <input
                 id="date"
+                data-filled={filled.has("date") || undefined}
                 name="date"
                 type="date"
                 min={today}
@@ -249,6 +283,7 @@ export default function EventForm({
               </label>
               <input
                 id="budget"
+                data-filled={filled.has("budget") || undefined}
                 name="budget"
                 type="number"
                 inputMode="numeric"
@@ -279,6 +314,7 @@ export default function EventForm({
               </label>
               <input
                 id="guests"
+                data-filled={filled.has("guests") || undefined}
                 name="guests"
                 type="number"
                 inputMode="numeric"
@@ -300,6 +336,7 @@ export default function EventForm({
               </label>
               <input
                 id="city"
+                data-filled={filled.has("city") || undefined}
                 name="city"
                 type="text"
                 value={values.city}
@@ -315,6 +352,7 @@ export default function EventForm({
               </label>
               <input
                 id="startTime"
+                data-filled={filled.has("startTime") || undefined}
                 name="startTime"
                 type="time"
                 value={values.startTime}
@@ -332,6 +370,7 @@ export default function EventForm({
               </label>
               <input
                 id="endTime"
+                data-filled={filled.has("endTime") || undefined}
                 name="endTime"
                 type="time"
                 value={values.endTime}

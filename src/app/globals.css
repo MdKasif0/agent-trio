@@ -886,12 +886,32 @@ html.theme-switching *::after {
   .drill-card:active:not(:disabled) { transform: translateY(0) scale(0.97); }
   .drill-card:disabled { opacity: 0.55; cursor: not-allowed; }
   .drill-card.is-running { opacity: 1; box-shadow: var(--shadow-pop), inset 0 0 0 1.5px var(--da); animation: drill-alarm 1.2s var(--ease-in-out) infinite; }
-  .drill-emoji {
-    font-size: 22px;
-    line-height: 1;
-    transition: transform 260ms var(--ease-out);
+  .drill-icon {
+    display: inline-flex;
+    height: 34px;
+    width: 34px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    color: var(--da);
+    background: var(--da-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--da) 18%, transparent);
+    transition: transform 260ms var(--ease-out), background-color 200ms var(--ease-out), color 200ms var(--ease-out);
   }
-  .drill-card:hover:not(:disabled) .drill-emoji { transform: scale(1.18) rotate(-8deg); }
+  .drill-card:hover:not(:disabled) .drill-icon { transform: scale(1.08) rotate(-6deg); background: var(--da); color: var(--surface); }
+  .drill-card.is-running .drill-icon { background: var(--da); color: var(--surface); }
+  .drill-go {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--da);
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+  }
+  .drill-card:hover:not(:disabled) .drill-go, .drill-card:focus-visible .drill-go { opacity: 1; transform: translateX(0); }
   .readiness-bar { transform-origin: left; animation: bar-grow 900ms var(--ease-out) both; }
 }
 @keyframes drill-alarm {
@@ -901,7 +921,7 @@ html.theme-switching *::after {
 @keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
   .drill-card.is-running, .readiness-bar { animation: none; }
-  .drill-card:hover:not(:disabled), .drill-card:hover:not(:disabled) .drill-emoji { transform: none; }
+  .drill-card:hover:not(:disabled), .drill-card:hover:not(:disabled) .drill-icon { transform: none; }
 }
 
 /* ── Take it with you: countdown, QR, WhatsApp preview ──────────────── */
@@ -932,6 +952,17 @@ html.theme-switching *::after {
     text-transform: uppercase;
     color: var(--ink-3);
   }
+  .kit-icon {
+    display: inline-flex;
+    height: 26px;
+    width: 26px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    color: var(--brand);
+    background: var(--brand-soft);
+  }
+  .kit-icon-ok { color: var(--ok); background: var(--ok-soft); }
   .qr-frame {
     padding: 6px;
     border-radius: 12px;
@@ -945,3 +976,111 @@ html.theme-switching *::after {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 22%, transparent);
   }
 }
+
+/* ── Voice brief ─────────────────────────────────────────────────────── */
+@layer components {
+  .voice-brief {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 10px 14px 10px 10px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--brand) 5%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 20%, var(--line));
+    transition: box-shadow 200ms var(--ease-out), background-color 200ms var(--ease-out);
+  }
+  .voice-brief.is-listening {
+    background: var(--brand-soft);
+    box-shadow: inset 0 0 0 1.5px var(--brand), 0 10px 30px -14px color-mix(in srgb, var(--brand) 70%, transparent);
+  }
+  .voice-mic {
+    position: relative;
+    display: inline-flex;
+    height: 40px;
+    width: 40px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    color: var(--on-brand);
+    background: var(--brand);
+    box-shadow: var(--shadow-card);
+    transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  }
+  .voice-mic:hover:not(:disabled) { transform: scale(1.06); background: var(--brand-strong); }
+  .voice-mic:active:not(:disabled) { transform: scale(0.94); }
+  .voice-mic:disabled { opacity: 0.5; cursor: not-allowed; }
+  .voice-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 2px solid var(--brand);
+    opacity: 0;
+  }
+  .is-listening .voice-ring { animation: wr-ripple 1.3s var(--ease-out) infinite; }
+  .voice-bars { display: inline-flex; align-items: center; gap: 3px; height: 20px; }
+  .voice-bars i {
+    display: block;
+    width: 3px;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--brand);
+    transform-origin: center;
+    animation: voice-bar 0.9s var(--ease-in-out) infinite;
+  }
+  .voice-bars i:nth-child(2) { animation-delay: 120ms; }
+  .voice-bars i:nth-child(3) { animation-delay: 240ms; }
+  .voice-bars i:nth-child(4) { animation-delay: 360ms; }
+  .input[data-filled] { animation: field-filled 1.5s var(--ease-out); }
+}
+@keyframes voice-bar { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+@keyframes field-filled {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 0%, transparent); background: var(--surface); }
+  20% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 22%, transparent); background: var(--brand-soft); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-listening .voice-ring, .voice-bars i, .input[data-filled] { animation: none; }
+}
+
+/* ── Budget flow ─────────────────────────────────────────────────────── */
+@layer components {
+  .budget-flow text { font-family: var(--font-sans); }
+  .flow-label { font-size: 13px; font-weight: 500; fill: var(--ink); }
+  .flow-label-brand { font-size: 13px; font-weight: 600; fill: var(--brand); }
+  .flow-label-strong { font-size: 13px; font-weight: 600; fill: var(--ink); }
+  .flow-amount { font-family: var(--font-mono) !important; font-size: 11.5px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .flow-ribbon { transform-box: view-box; transform-origin: 110px 50%; animation: flow-in 900ms var(--ease-out) both; transition: opacity 200ms var(--ease-out); cursor: default; }
+  .flow-node { animation: enter 420ms var(--ease-out) both; transition: opacity 200ms var(--ease-out); }
+  .flow-source { animation: pop 420ms var(--ease-out) both; }
+  .flow-current { animation: flow-dash 1.6s linear infinite; }
+}
+@keyframes flow-in { from { opacity: 0; transform: scaleX(0.02); } to { opacity: 1; transform: scaleX(1); } }
+@keyframes flow-dash { to { stroke-dashoffset: -24; } }
+@media (prefers-reduced-motion: reduce) {
+  .flow-ribbon, .flow-node, .flow-source, .flow-current { animation: none; }
+}
+
+/* ── Verified confetti ───────────────────────────────────────────────── */
+.confetti-layer { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
+.confetti-piece {
+  position: absolute;
+  width: 8px;
+  height: 11px;
+  margin: -5px 0 0 -4px;
+  border-radius: 2px;
+  background: var(--c);
+  opacity: 0;
+  animation-name: confetti-fly;
+  animation-timing-function: cubic-bezier(0.15, 0.7, 0.35, 1);
+  animation-fill-mode: both;
+}
+.confetti-piece.is-dot { width: 7px; height: 7px; border-radius: 999px; }
+.confetti-piece.is-strip { width: 4px; height: 14px; }
+@keyframes confetti-fly {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(0.6); }
+  35% { opacity: 1; transform: translate(var(--dx), var(--dy)) rotate(calc(var(--rot) * 0.4)) scale(1); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * 1.25), calc(var(--dy) + var(--fall))) rotate(var(--rot)) scale(0.9); }
+}
+@media (prefers-reduced-motion: reduce) { .confetti-layer { display: none; } }

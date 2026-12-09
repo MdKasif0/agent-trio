@@ -340,7 +340,7 @@ function RoundDivider({ event, index }: { event: AgentEvent; index: number }) {
   const info = isRoundInfo(event.data) ? event.data : null;
   const label = info
     ? info.phase === "verified"
-      ? "Verified ✓"
+      ? "Verified"
       : info.phase === "done_with_risks"
         ? "Finished with open risks"
         : `Review round ${info.round} of ${info.maxRounds}`

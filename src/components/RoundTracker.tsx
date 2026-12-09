@@ -20,7 +20,7 @@ function buildSteps(info: RoundInfo | null): StepItem[] {
         label: `Round ${idx + 1}/${maxRounds}`,
         status: "future" as const,
       })),
-      { key: "final", label: "Verified ✓", status: "future" },
+      { key: "final", label: "Verified", status: "future" },
     ];
   }
 
@@ -56,7 +56,7 @@ function buildSteps(info: RoundInfo | null): StepItem[] {
 
   const finalStep: StepItem = {
     key: "final",
-    label: info.phase === "done_with_risks" ? "Done · open risks" : "Verified ✓",
+    label: info.phase === "done_with_risks" ? "Done · open risks" : "Verified",
     status: info.phase === "verified" || info.phase === "done_with_risks" ? info.phase : "future",
   };
 
