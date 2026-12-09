@@ -101,6 +101,46 @@ describe("ThemeToggle", () => {
   });
 });
 
+describe("ThemeToggle ink splash", () => {
+  it("reveals the new theme through an ink mask inside a view transition, then cleans up", async () => {
+    document.documentElement.dataset.theme = "light";
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+    // jsdom has no canvas: a minimal 2-D context is enough to build the mask.
+    const ctx = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: vi.fn() };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AAAA");
+    let finish!: () => void;
+    const startViewTransition = vi.fn((update: () => void) => {
+      update();
+      return { ready: Promise.resolve(), finished: new Promise<void>((r) => (finish = r)) };
+    });
+    (document as unknown as { startViewTransition: unknown }).startViewTransition = startViewTransition;
+
+    render(<ThemeToggle />);
+    fireEvent.click(screen.getByRole("radio", { name: /dark theme/i }));
+
+    const root = document.documentElement;
+    expect(startViewTransition).toHaveBeenCalledOnce();
+    expect(root.dataset.theme).toBe("dark");
+    expect(root.classList.contains("theme-ink")).toBe(true);
+    const mask = root.style.getPropertyValue("--theme-ink-mask");
+    expect(mask).toMatch(/^url\("data:image\/svg\+xml;base64,/);
+    expect(atob(mask.slice(31, -2))).toContain("<animate attributeName=\"intercept\"");
+
+    // A second click while the ink is still spreading is ignored.
+    fireEvent.click(screen.getByRole("radio", { name: /light theme/i }));
+    expect(startViewTransition).toHaveBeenCalledOnce();
+
+    await act(async () => finish());
+    expect(root.classList.contains("theme-ink")).toBe(false);
+    expect(root.style.getPropertyValue("--theme-ink-mask")).toBe("");
+
+    delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
+    getContext.mockRestore();
+    toDataURL.mockRestore();
+  });
+});
+
 describe("Static sections", () => {
   it("HowItWorks and the print layout have no axe violations", async () => {
     const how = render(<HowItWorks />);

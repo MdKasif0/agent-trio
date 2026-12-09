@@ -415,6 +415,22 @@ this is what the hackathon ai game me about my codes and all. significantly impr
 
 ---
 
+### Step 27 — Ink-splash theme change, copied from a reference recording
+**Purpose:** replace the theme switch animation with one that matches a screen recording of another site.
+
+````text
+@"/Users/mdkasifuddin/Screenshots/Screen Recording 2026-12-09 at 1.40.44 PM.mov"
+precisely analyze the provided video on theme change animation and implement a similar animation on agent trio precisely. think harder
+````
+
+**How it was applied:**
+- **Analysis:** the 13.5 s recording (2940×1912, 60 fps) was split into contact sheets and 30 fps close-ups with ffmpeg. The reveal is the real new-theme page, not a colour wash, shown through hard-edged ink that starts at the toggle and sweeps to the far corner, with tendrils, droplets ahead of the front and islands of the old theme behind it. Measuring the share of light pixels in every frame gave the timing: 1.5 s each way, the same in both directions, with a soft start, two surges with a short hold between them, and an eased finish.
+- **Implementation:** a View Transition keeps the old page as a still snapshot, and the new page is masked by an SVG that thresholds a reveal-time map with `feComponentTransfer`. The threshold is animated with SMIL through the measured curve. The map (`src/lib/inkMask.ts`) is distance from the toggle plus domain-warped fractal noise, radial tendrils, droplets and pockets. It is rank-equalised so the coverage follows the curve exactly, and a new random seed gives a different splash every time.
+- **Details:** transitions are paused during the switch so the new snapshot is the finished theme; repeat clicks are ignored while ink is spreading; the switch is instant under reduced motion, in a hidden tab, or without View Transitions; and a skipped transition no longer logs an error. It runs at a steady 60 fps.
+- **Tests:** 7 new (rank equalisation, origin-first and far-corner-last order, raggedness, seeding, the timing curve, the SVG animation, and the toggle's transition path and clean-up). 152 tests in total.
+
+---
+
 ## Part 2 — Claude Code → helper AIs
 
 Each brief gives the helper a strict list of files it may touch, so all three AIs could work at the same time without conflicts. Full text below (also kept as files in [`prompts/build/`](prompts/build/)).

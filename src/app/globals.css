@@ -208,10 +208,33 @@ body {
 }
 
 /* Smooth cross-fade only while the theme is switching (set by ThemeToggle). */
-html.theme-switching *,
-html.theme-switching *::before,
-html.theme-switching *::after {
-  transition: background-color 200ms var(--ease-out), border-color 200ms var(--ease-out), color 200ms var(--ease-out) !important;
+/* ── Ink-splash theme switch (see lib/inkMask.ts) ─────────────────────
+   The old page stays as a still snapshot; the new theme is revealed on top through an
+   animated ink mask that starts at the toggle. Transitions are off so the new snapshot
+   is the finished theme, not a half-faded one. */
+html.theme-ink *,
+html.theme-ink *::before,
+html.theme-ink *::after {
+  transition: none !important;
+}
+html.theme-ink::view-transition-old(root),
+html.theme-ink::view-transition-new(root) {
+  animation: theme-ink-hold 1600ms linear both;
+  mix-blend-mode: normal;
+}
+html.theme-ink::view-transition-new(root) {
+  -webkit-mask-image: var(--theme-ink-mask);
+  mask-image: var(--theme-ink-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  mask-mode: alpha;
+}
+/* Holds both snapshots for the length of the ink animation (which runs inside the mask). */
+@keyframes theme-ink-hold {
+  from { opacity: 1; }
+  to { opacity: 1; }
 }
 
 ::selection {

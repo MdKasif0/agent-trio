@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { INK_DURATION_MS, inkField, inkMaskSvg } from "@/lib/inkMask";
 
 type Theme = "light" | "dark";
 const KEY = "agent-trio:theme";
@@ -14,144 +15,85 @@ function subscribe(cb: () => void) {
   return () => obs.disconnect();
 }
 
+function applyTheme(t: Theme) {
+  document.documentElement.setAttribute("data-theme", t);
+  try {
+    localStorage.setItem(KEY, t);
+  } catch {
+    /* private mode: theme still switches for this visit */
+  }
+}
+
+type ViewTransitionDoc = Document & { startViewTransition?: (update: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+let switching = false;
+
+/** The reveal-time map as a PNG (alpha only), sized to the viewport's shape. Null where canvas is unavailable. */
+function inkFieldPng(originX: number, originY: number): string | null {
+  const w = 400;
+  const h = Math.max(120, Math.round((w * window.innerHeight) / window.innerWidth));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const alpha = inkField({ width: w, height: h, originX, originY, aspect: window.innerWidth / window.innerHeight, seed: 1 + Math.floor(Math.random() * 9999) });
+  const img = ctx.createImageData(w, h);
+  for (let i = 0; i < alpha.length; i++) img.data[i * 4 + 3] = alpha[i];
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+/**
+ * Switches the theme with an ink splash: the new theme bleeds out of the button that was pressed
+ * (View Transition + animated ink mask, see lib/inkMask.ts). Instant under reduced motion or in
+ * browsers without View Transitions.
+ */
+function switchTheme(t: Theme, from: HTMLElement) {
+  const doc = document as ViewTransitionDoc;
+  const root = document.documentElement;
+  if (
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+    typeof doc.startViewTransition !== "function" ||
+    document.visibilityState !== "visible"
+  ) {
+    applyTheme(t);
+    return;
+  }
+  const rect = from.getBoundingClientRect();
+  const png = inkFieldPng((rect.left + rect.width / 2) / window.innerWidth, (rect.top + rect.height / 2) / window.innerHeight);
+  if (!png) {
+    applyTheme(t);
+    return;
+  }
+  // A unique nonce makes each mask a fresh image, so its animation starts from the beginning.
+  const svg = inkMaskSvg(png, window.innerWidth, window.innerHeight, INK_DURATION_MS, `${Date.now()}`);
+  root.style.setProperty("--theme-ink-mask", `url("data:image/svg+xml;base64,${btoa(svg)}")`);
+  root.classList.add("theme-ink");
+  switching = true;
+  const done = () => {
+    root.classList.remove("theme-ink");
+    root.style.removeProperty("--theme-ink-mask");
+    switching = false;
+  };
+  try {
+    const transition = doc.startViewTransition(() => applyTheme(t));
+    // A skipped transition (tab hidden, another transition started) rejects `ready`; the theme still
+    // switches in the update callback, so there is nothing to recover.
+    transition.ready.catch(() => {});
+    transition.finished.then(done, done);
+  } catch {
+    applyTheme(t);
+    done();
+  }
+}
+
 /** Segmented light / dark switch. The pre-paint script in layout.tsx sets the initial theme. */
 export default function ThemeToggle() {
   const theme = useSyncExternalStore(subscribe, read, () => "light" as Theme);
 
   const set = (t: Theme, event: React.MouseEvent<HTMLButtonElement>) => {
-    if (t === theme) return;
-    if (document.querySelector(".theme-ink-wipe")) return;
-    const root = document.documentElement;
-
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      root.setAttribute("data-theme", t);
-      try {
-        localStorage.setItem(KEY, t);
-      } catch {
-        /* private mode: theme still switches for this visit */
-      }
-      return;
-    }
-
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const cornerDistance = Math.max(
-      Math.hypot(x, y),
-      Math.hypot(window.innerWidth - x, y),
-      Math.hypot(x, window.innerHeight - y),
-      Math.hypot(window.innerWidth - x, window.innerHeight - y),
-    );
-    const duration = 760;
-
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("aria-hidden", "true");
-    svg.setAttribute("class", "theme-ink-wipe");
-    svg.setAttribute("width", "100%");
-    svg.setAttribute("height", "100%");
-    svg.setAttribute("viewBox", `0 0 ${window.innerWidth} ${window.innerHeight}`);
-
-    const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-    const filter = document.createElementNS("http://www.w3.org/2000/svg", "filter");
-    filter.setAttribute("id", "theme-ink-distortion");
-    filter.setAttribute("x", "-20%");
-    filter.setAttribute("y", "-20%");
-    filter.setAttribute("width", "140%");
-    filter.setAttribute("height", "140%");
-    const turbulence = document.createElementNS("http://www.w3.org/2000/svg", "feTurbulence");
-    turbulence.setAttribute("type", "fractalNoise");
-    turbulence.setAttribute("baseFrequency", "0.012 0.018");
-    turbulence.setAttribute("numOctaves", "2");
-    turbulence.setAttribute("seed", t === "dark" ? "13" : "29");
-    const displacement = document.createElementNS("http://www.w3.org/2000/svg", "feDisplacementMap");
-    displacement.setAttribute("in", "SourceGraphic");
-    displacement.setAttribute("scale", "38");
-    filter.append(turbulence, displacement);
-
-    const mask = document.createElementNS("http://www.w3.org/2000/svg", "mask");
-    mask.setAttribute("id", "theme-ink-mask");
-    mask.setAttribute("maskUnits", "userSpaceOnUse");
-    mask.setAttribute("x", "0");
-    mask.setAttribute("y", "0");
-    mask.setAttribute("width", String(window.innerWidth));
-    mask.setAttribute("height", String(window.innerHeight));
-    const maskBase = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    maskBase.setAttribute("width", "100%");
-    maskBase.setAttribute("height", "100%");
-    maskBase.setAttribute("fill", "black");
-
-    const ink = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    ink.setAttribute("filter", "url(#theme-ink-distortion)");
-    const main = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    main.setAttribute("cx", String(x));
-    main.setAttribute("cy", String(y));
-    main.setAttribute("r", "0");
-    main.setAttribute("fill", "white");
-    ink.append(main);
-
-    const directions = [
-      [0.34, -0.72, 14],
-      [0.74, -0.28, 11],
-      [0.58, 0.66, 9],
-      [-0.62, -0.38, 12],
-      [-0.78, 0.48, 8],
-      [0.06, 0.82, 7],
-      [-0.28, 0.78, 10],
-    ];
-    const satellites: SVGCircleElement[] = [];
-    for (const [dx, dy, size] of directions) {
-      const satellite = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      satellite.setAttribute("cx", String(x + dx * cornerDistance * 0.14));
-      satellite.setAttribute("cy", String(y + dy * cornerDistance * 0.14));
-      satellite.setAttribute("r", "0");
-      satellite.setAttribute("fill", "white");
-      satellite.dataset.size = String(size);
-      satellites.push(satellite);
-      ink.append(satellite);
-    }
-    mask.append(maskBase, ink);
-    defs.append(filter, mask);
-
-    const wash = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    wash.setAttribute("width", "100%");
-    wash.setAttribute("height", "100%");
-    wash.setAttribute("fill", t === "dark" ? "#0d0d0b" : "#f7f5f0");
-    wash.setAttribute("mask", "url(#theme-ink-mask)");
-    svg.append(defs, wash);
-    document.body.append(svg);
-
-    const ease = (p: number) => 1 - Math.pow(1 - p, 4);
-    let started: number | null = null;
-    let complete = false;
-
-    const frame = (now: number) => {
-      if (started === null) started = now;
-      const elapsed = Math.min((now - started) / duration, 1);
-      const p = ease(elapsed);
-      main.setAttribute("r", String(cornerDistance * p));
-      satellites.forEach((satellite, index) => {
-        const satelliteStart = index % 3 === 0 ? 0.1 : 0.18 + (index % 4) * 0.035;
-        const satelliteP = elapsed <= satelliteStart ? 0 : ease((elapsed - satelliteStart) / (1 - satelliteStart));
-        satellite.setAttribute("r", String(Number(satellite.dataset.size) * 1.8 * satelliteP));
-      });
-
-      if (elapsed < 1) {
-        requestAnimationFrame(frame);
-      } else if (!complete) {
-        complete = true;
-        root.setAttribute("data-theme", t);
-        try {
-          localStorage.setItem(KEY, t);
-        } catch {
-          /* private mode: theme still switches for this visit */
-        }
-        svg.remove();
-      }
-    };
-    requestAnimationFrame(frame);
-
-    root.classList.add("theme-switching");
-    window.setTimeout(() => root.classList.remove("theme-switching"), duration);
+    if (t === theme || switching) return;
+    switchTheme(t, event.currentTarget);
   };
 
   const opt = (t: Theme, label: string, icon: React.ReactNode) => (

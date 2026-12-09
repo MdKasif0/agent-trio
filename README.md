@@ -9,7 +9,7 @@
 [![Live on Cloud Run](https://img.shields.io/badge/Live_Demo-Google_Cloud_Run-2450B8?style=flat-square&logo=googlecloud&logoColor=white)](https://agent-trio-42869542682.asia-south1.run.app)
 [![Mirror on Netlify](https://img.shields.io/badge/Mirror-Netlify-2D7A4E?style=flat-square&logo=netlify&logoColor=white)](https://agent-trio-planner.netlify.app)
 [![Model](https://img.shields.io/badge/Gemini-3.5_Flash--Lite-9A600C?style=flat-square&logo=googlegemini&logoColor=white)](https://aistudio.google.com/)
-[![Unit Tests](https://img.shields.io/badge/Tests-145_Passing-2D7A4E?style=flat-square)](src/lib/validators.test.ts)
+[![Unit Tests](https://img.shields.io/badge/Tests-152_Passing-2D7A4E?style=flat-square)](src/lib/validators.test.ts)
 [![Lint](https://img.shields.io/badge/ESLint-0_Warnings-2D7A4E?style=flat-square)](.github/workflows/ci.yml)
 [![Auto Deploy](https://img.shields.io/badge/CI%2FCD-Cloud_Run_Auto--Deploy-16140F?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 
@@ -181,17 +181,17 @@ And for truly impossible briefs (**₹2,000 for 100 guests = ₹20/guest**), Age
 
 ```mermaid
 pie showData
-    title "145 Passing Tests by Area (Vitest)"
+    title "152 Passing Tests by Area (Vitest)"
     "Rule checks (validators)" : 30
     "Trio loop, drills, readiness (orchestrator)" : 14
     "Accessibility: components + axe" : 24
     "Accessibility: colour contrast (WCAG AA)" : 24
-    "Page state, hook, voice, share" : 30
+    "Page state, hook, voice, share, ink mask" : 37
     "API route + security headers" : 15
     "Exporters & formatting" : 8
 ```
 
-**Coverage:** about 81% of statements, enforced in CI (`npm run test:coverage` fails below the threshold). Component tests render in jsdom and run **axe-core** (WCAG 2.2 A/AA rules) on every view, and a token test proves every text colour reaches **4.5:1** contrast on every surface in both themes.
+**Coverage:** about 84% of statements, enforced in CI (`npm run test:coverage` fails below the threshold). Component tests render in jsdom and run **axe-core** (WCAG 2.2 A/AA rules) on every view, and a token test proves every text colour reaches **4.5:1** contrast on every surface in both themes.
 
 ---
 
@@ -206,6 +206,7 @@ pie showData
 - **Readiness Score** — An animated 0–100 dial computed in code from the finished plan: budget health, timing buffers, risks covered and essentials (25 points each).
 - **Where the Money Goes** — An animated flow chart from the total budget into every category, with the contingency reserve highlighted.
 - **Take It With You** — A countdown ("12 days to go · 3 tasks due this week"), a share link + QR code that opens a phone-friendly day-of page (the plan lives inside the link, nothing is stored), and a WhatsApp-ready checklist.
+- **Ink-Splash Theme Switch** — Switching light/dark bleeds the new theme out of the toggle as hard-edged ink, with tendrils, flying droplets and islands of the old theme, in 1.5 s. It uses the View Transitions API and a reveal-time map built from fractal noise, rank-equalised and thresholded by an animated SVG filter along a coverage curve measured from a reference recording ([`src/lib/inkMask.ts`](src/lib/inkMask.ts)). Instant under reduced motion.
 - **Celebrates Verified** — A small confetti burst in the brand colours when a plan earns Verified (off under reduced motion).
 - **One-Click Exports** — Copy Markdown, download calendar `.ics` (`VEVENT` per schedule slot), download JSON, or Print / Save as a clean A4 one-page PDF.
 - **Indian Context by Default** — Indian Rupee formatting (`₹1,25,000`), four presets (*College fest*, *Workshop*, *Birthday party*, *Wedding reception*), zero invented vendor names or phone numbers.
@@ -424,7 +425,7 @@ npm run dev                  # Open http://localhost:3000
 ```bash
 npm run lint                 # ESLint (Next + full jsx-a11y recommended + strict TS rules): 0 errors, 0 warnings
 npm run typecheck            # tsc --noEmit with strict + noUnused*/noImplicitReturns/noImplicitOverride
-npm test                     # 145 Vitest tests (unit, component, accessibility, API, security)
+npm test                     # 152 Vitest tests (unit, component, accessibility, API, security)
 npm run test:coverage        # Same, with coverage thresholds
 npm run build                # Production Next.js build
 npm run smoke                # Mastermind -> Workhorse -> Devil's Advocate live check (needs dev server)
