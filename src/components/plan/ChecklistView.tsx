@@ -4,6 +4,21 @@ import { useId, useState } from "react";
 import type { ChecklistItem } from "@/lib/types";
 
 type FilterMode = "all" | "high" | "week";
+type TimeBucketId = "t30" | "t7" | "t1" | "event";
+
+const TIME_BUCKETS: ReadonlyArray<{ id: TimeBucketId; label: string }> = [
+  { id: "t30", label: "T-30+ days" },
+  { id: "t7", label: "T-7 to T-29" },
+  { id: "t1", label: "T-1 to T-6" },
+  { id: "event", label: "Event day" },
+];
+
+function getTimeBucketId(dueDaysBefore: number): TimeBucketId {
+  if (dueDaysBefore >= 30) return "t30";
+  if (dueDaysBefore >= 7) return "t7";
+  if (dueDaysBefore >= 1) return "t1";
+  return "event";
+}
 
 const PRIORITY_STYLES: Record<
   ChecklistItem["priority"],
@@ -44,7 +59,7 @@ function compareChecklistItems(a: ChecklistItem, b: ChecklistItem): number {
   return a.task.localeCompare(b.task);
 }
 
-/** Interactive checklist grouped by category and sorted earliest-work-first with progress tracking. */
+/** Interactive checklist grouped by time bucket and sorted earliest-work-first with progress tracking. */
 export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
   const [doneIds, setDoneIds] = useState<Set<string>>(() => new Set());
   const [filter, setFilter] = useState<FilterMode>("all");
@@ -63,27 +78,28 @@ export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
     return true;
   });
 
-  const groupedMap = new Map<string, ChecklistItem[]>();
+  const bucketMap = new Map<TimeBucketId, ChecklistItem[]>();
   for (const item of filteredItems) {
-    const category = item.category.trim() || "General";
-    const bucket = groupedMap.get(category);
+    const bucketId = getTimeBucketId(item.dueDaysBefore);
+    const bucket = bucketMap.get(bucketId);
     if (bucket) {
       bucket.push(item);
     } else {
-      groupedMap.set(category, [item]);
+      bucketMap.set(bucketId, [item]);
     }
   }
 
-  const groups = Array.from(groupedMap.entries())
-    .map(([category, groupItems]) => {
-      const sorted = [...groupItems].sort(compareChecklistItems);
-      const earliestDue = sorted[0]?.dueDaysBefore ?? 0;
-      return { category, items: sorted, earliestDue };
-    })
-    .sort((a, b) => {
-      if (a.earliestDue !== b.earliestDue) return b.earliestDue - a.earliestDue;
-      return a.category.localeCompare(b.category);
-    });
+  const groups = TIME_BUCKETS.flatMap((bucket) => {
+    const bucketItems = bucketMap.get(bucket.id);
+    if (!bucketItems || bucketItems.length === 0) return [];
+    return [
+      {
+        id: bucket.id,
+        label: bucket.label,
+        items: [...bucketItems].sort(compareChecklistItems),
+      },
+    ];
+  });
 
   function toggleItem(id: string) {
     setDoneIds((prev) => {
@@ -182,12 +198,12 @@ export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
             const groupDone = group.items.filter((item) => doneIds.has(item.id)).length;
             return (
               <div
-                key={group.category}
+                key={group.id}
                 className="rounded-2xl border border-white/10 bg-white/5 p-5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold uppercase tracking-wider text-amber-400">
-                    {group.category}
+                  <h3 className="text-sm font-semibold tracking-wide text-amber-400">
+                    {group.label}
                   </h3>
                   <span className="font-mono text-xs tabular-nums text-slate-400">
                     {`${groupDone}/${group.items.length}`}
@@ -199,6 +215,7 @@ export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
                     const isDone = doneIds.has(item.id);
                     const checkboxId = `${baseId}-${item.id}-${index}`;
                     const priorityStyle = PRIORITY_STYLES[item.priority];
+                    const category = item.category.trim() || "General";
 
                     return (
                       <li key={`${item.id}-${index}`} className="py-3 first:pt-1 last:pb-0">
@@ -223,6 +240,10 @@ export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
                             </span>
 
                             <span className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2.5 py-0.5 text-sky-300">
+                                {category}
+                              </span>
+
                               <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-slate-300">
                                 {formatDueLabel(item.dueDaysBefore, item.dueDate)}
                               </span>

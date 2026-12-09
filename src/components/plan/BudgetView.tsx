@@ -1,17 +1,23 @@
 import type { BudgetPlan } from "@/lib/types";
 
 const CATEGORY_COLORS = [
-  { bar: "bg-violet-400", dot: "bg-violet-400" },
-  { bar: "bg-amber-400", dot: "bg-amber-400" },
-  { bar: "bg-emerald-400", dot: "bg-emerald-400" },
-  { bar: "bg-sky-400", dot: "bg-sky-400" },
-  { bar: "bg-rose-400", dot: "bg-rose-400" },
-  { bar: "bg-cyan-400", dot: "bg-cyan-400" },
-  { bar: "bg-fuchsia-400", dot: "bg-fuchsia-400" },
-  { bar: "bg-lime-400", dot: "bg-lime-400" },
-  { bar: "bg-orange-400", dot: "bg-orange-400" },
-  { bar: "bg-indigo-400", dot: "bg-indigo-400" },
+  { bar: "bg-violet-400", dot: "bg-violet-400", stroke: "stroke-violet-400" },
+  { bar: "bg-amber-400", dot: "bg-amber-400", stroke: "stroke-amber-400" },
+  { bar: "bg-emerald-400", dot: "bg-emerald-400", stroke: "stroke-emerald-400" },
+  { bar: "bg-sky-400", dot: "bg-sky-400", stroke: "stroke-sky-400" },
+  { bar: "bg-rose-400", dot: "bg-rose-400", stroke: "stroke-rose-400" },
+  { bar: "bg-cyan-400", dot: "bg-cyan-400", stroke: "stroke-cyan-400" },
+  { bar: "bg-fuchsia-400", dot: "bg-fuchsia-400", stroke: "stroke-fuchsia-400" },
+  { bar: "bg-lime-400", dot: "bg-lime-400", stroke: "stroke-lime-400" },
+  { bar: "bg-orange-400", dot: "bg-orange-400", stroke: "stroke-orange-400" },
+  { bar: "bg-indigo-400", dot: "bg-indigo-400", stroke: "stroke-indigo-400" },
 ] as const;
+
+const DONUT_SIZE = 180;
+const DONUT_CENTER = DONUT_SIZE / 2;
+const DONUT_RADIUS = 70;
+const DONUT_STROKE_WIDTH = 18;
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
 
 const RESERVE_STRIPE_STYLE = {
   backgroundColor: "rgb(71 85 105)",
@@ -37,7 +43,7 @@ function formatPercent(percent: number): string {
   return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
 }
 
-/** Event budget breakdown with KPI summary cards, stacked allocation bar, and line-item table. */
+/** Event budget breakdown with KPI summary cards, SVG donut chart, stacked allocation bar, and line-item table. */
 export default function BudgetView({
   budget,
   guests,
@@ -56,6 +62,62 @@ export default function BudgetView({
   const barScale = Math.max(budget.total, totalCommitted, 1);
   const reservePercent = budget.total > 0 ? (budget.reserve / budget.total) * 100 : 0;
 
+  const donutSlices: Array<{
+    key: string;
+    label: string;
+    amount: number;
+    percent: number;
+    strokeClass: string;
+    arcLength: number;
+    offset: number;
+  }> = [];
+  let runningOffset = 0;
+
+  budget.lines.forEach((line, index) => {
+    if (!Number.isFinite(line.amount) || line.amount <= 0) return;
+    const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
+    const fraction = line.amount / barScale;
+    const arcLength =
+      fraction >= 0.9999 ? DONUT_CIRCUMFERENCE + 1 : fraction * DONUT_CIRCUMFERENCE;
+    donutSlices.push({
+      key: `${line.id}-${index}`,
+      label: line.category,
+      amount: line.amount,
+      percent: line.percent,
+      strokeClass: color.stroke,
+      arcLength,
+      offset: runningOffset,
+    });
+    runningOffset += fraction * DONUT_CIRCUMFERENCE;
+  });
+
+  if (Number.isFinite(budget.reserve) && budget.reserve > 0) {
+    const fraction = budget.reserve / barScale;
+    const arcLength =
+      fraction >= 0.9999 ? DONUT_CIRCUMFERENCE + 1 : fraction * DONUT_CIRCUMFERENCE;
+    donutSlices.push({
+      key: "reserve",
+      label: "Reserve",
+      amount: budget.reserve,
+      percent: reservePercent,
+      strokeClass: "stroke-slate-500",
+      arcLength,
+      offset: runningOffset,
+    });
+  }
+
+  const splitParts = donutSlices.map(
+    (slice) =>
+      `${slice.label} ${formatMoney(slice.amount, budget.currency)} (${formatPercent(slice.percent)})`,
+  );
+  if (unallocated > 0) {
+    splitParts.push(`Unallocated ${formatMoney(unallocated, budget.currency)}`);
+  }
+  const donutAriaLabel =
+    splitParts.length > 0
+      ? `Budget split donut chart: ${splitParts.join(", ")}. Total planned ${formatMoney(totalCommitted, budget.currency)} of ${formatMoney(budget.total, budget.currency)}.`
+      : `Budget split donut chart: no allocations yet. Total planned ${formatMoney(totalCommitted, budget.currency)} of ${formatMoney(budget.total, budget.currency)}.`;
+
   return (
     <section aria-labelledby="budget-heading" className="space-y-4">
       <h2 id="budget-heading" className="sr-only">
@@ -70,6 +132,17 @@ export default function BudgetView({
           <p className="mt-2 font-mono text-xl font-semibold tabular-nums text-slate-100 sm:text-2xl">
             {formatMoney(budget.total, budget.currency)}
           </p>
+          <span
+            className={`mt-2 inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+              isOverBudget
+                ? "border-rose-400/30 bg-rose-400/15 text-rose-300"
+                : "border-emerald-400/30 bg-emerald-400/15 text-emerald-300"
+            }`}
+          >
+            {isOverBudget
+              ? `Over by ${formatMoney(difference, budget.currency)}`
+              : `Under by ${formatMoney(unallocated, budget.currency)}`}
+          </span>
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
@@ -128,77 +201,132 @@ export default function BudgetView({
       )}
 
       <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-100">Allocation overview</h3>
-          <span className="font-mono text-xs tabular-nums text-slate-400">
-            {`${formatMoney(totalCommitted, budget.currency)} / ${formatMoney(budget.total, budget.currency)}`}
-          </span>
-        </div>
+        <div className="flex flex-col gap-6 md:flex-row md:items-center">
+          <div className="flex shrink-0 justify-center">
+            <div className="relative h-48 w-48">
+              <svg
+                viewBox={`0 0 ${DONUT_SIZE} ${DONUT_SIZE}`}
+                role="img"
+                aria-label={donutAriaLabel}
+                className="h-full w-full"
+              >
+                <g transform={`rotate(-90 ${DONUT_CENTER} ${DONUT_CENTER})`}>
+                  <circle
+                    cx={DONUT_CENTER}
+                    cy={DONUT_CENTER}
+                    r={DONUT_RADIUS}
+                    fill="none"
+                    strokeWidth={DONUT_STROKE_WIDTH}
+                    className="stroke-white/10"
+                  />
+                  {donutSlices.map((slice) => (
+                    <circle
+                      key={`donut-${slice.key}`}
+                      cx={DONUT_CENTER}
+                      cy={DONUT_CENTER}
+                      r={DONUT_RADIUS}
+                      fill="none"
+                      strokeWidth={DONUT_STROKE_WIDTH}
+                      strokeLinecap="butt"
+                      strokeDasharray={`${slice.arcLength.toFixed(2)} ${DONUT_CIRCUMFERENCE.toFixed(2)}`}
+                      strokeDashoffset={(-slice.offset).toFixed(2)}
+                      className={slice.strokeClass}
+                    >
+                      <title>
+                        {`${slice.label}: ${formatMoney(slice.amount, budget.currency)} (${formatPercent(slice.percent)})`}
+                      </title>
+                    </circle>
+                  ))}
+                </g>
+              </svg>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                  Total planned
+                </span>
+                <span className="mt-0.5 font-mono text-base font-semibold tabular-nums text-slate-100 sm:text-lg">
+                  {formatMoney(totalCommitted, budget.currency)}
+                </span>
+                <span className="mt-0.5 font-mono text-xs tabular-nums text-slate-400">
+                  {`of ${formatMoney(budget.total, budget.currency)}`}
+                </span>
+              </div>
+            </div>
+          </div>
 
-        <div
-          role="img"
-          aria-label={`Stacked budget bar showing ${formatMoney(allocated, budget.currency)} allocated across ${budget.lines.length} categories and ${formatMoney(budget.reserve, budget.currency)} in reserve`}
-          className="mt-4 flex h-5 w-full overflow-hidden rounded-full bg-white/10"
-        >
-          {budget.lines.map((line, index) => {
-            if (line.amount <= 0) return null;
-            const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
-            const widthPct = Math.max(0, (line.amount / barScale) * 100);
-            return (
-              <div
-                key={`${line.id}-${index}`}
-                className={`${color.bar} h-full shrink-0 border-r border-slate-950/30 last:border-r-0`}
-                style={{ width: `${widthPct}%` }}
-                title={`${line.category}: ${formatMoney(line.amount, budget.currency)} (${formatPercent(line.percent)})`}
-              />
-            );
-          })}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-100">Allocation overview</h3>
+              <span className="font-mono text-xs tabular-nums text-slate-400">
+                {`${formatMoney(totalCommitted, budget.currency)} / ${formatMoney(budget.total, budget.currency)}`}
+              </span>
+            </div>
 
-          {budget.reserve > 0 ? (
             <div
-              className="h-full shrink-0"
-              style={{
-                width: `${Math.max(0, (budget.reserve / barScale) * 100)}%`,
-                ...RESERVE_STRIPE_STYLE,
-              }}
-              title={`Reserve: ${formatMoney(budget.reserve, budget.currency)} (${formatPercent(reservePercent)})`}
-            />
-          ) : null}
-        </div>
+              role="img"
+              aria-label={`Stacked budget bar showing ${formatMoney(allocated, budget.currency)} allocated across ${budget.lines.length} categories and ${formatMoney(budget.reserve, budget.currency)} in reserve`}
+              className="mt-4 flex h-5 w-full overflow-hidden rounded-full bg-white/10"
+            >
+              {budget.lines.map((line, index) => {
+                if (line.amount <= 0) return null;
+                const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
+                const widthPct = Math.max(0, (line.amount / barScale) * 100);
+                return (
+                  <div
+                    key={`${line.id}-${index}`}
+                    className={`${color.bar} h-full shrink-0 border-r border-slate-950/30 last:border-r-0`}
+                    style={{ width: `${widthPct}%` }}
+                    title={`${line.category}: ${formatMoney(line.amount, budget.currency)} (${formatPercent(line.percent)})`}
+                  />
+                );
+              })}
 
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-300">
-          {budget.lines.map((line, index) => {
-            const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
-            return (
-              <span key={`legend-${line.id}-${index}`} className="inline-flex items-center gap-1.5">
-                <span className={`h-2.5 w-2.5 rounded-full ${color.dot}`} aria-hidden="true" />
-                <span>{line.category}</span>
-                <span className="font-mono text-slate-400">{formatPercent(line.percent)}</span>
-              </span>
-            );
-          })}
+              {budget.reserve > 0 ? (
+                <div
+                  className="h-full shrink-0"
+                  style={{
+                    width: `${Math.max(0, (budget.reserve / barScale) * 100)}%`,
+                    ...RESERVE_STRIPE_STYLE,
+                  }}
+                  title={`Reserve: ${formatMoney(budget.reserve, budget.currency)} (${formatPercent(reservePercent)})`}
+                />
+              ) : null}
+            </div>
 
-          {budget.reserve > 0 ? (
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className="h-2.5 w-2.5 rounded-sm"
-                style={RESERVE_STRIPE_STYLE}
-                aria-hidden="true"
-              />
-              <span>Reserve</span>
-              <span className="font-mono text-slate-400">{formatPercent(reservePercent)}</span>
-            </span>
-          ) : null}
+            <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-300">
+              {budget.lines.map((line, index) => {
+                const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
+                return (
+                  <span key={`legend-${line.id}-${index}`} className="inline-flex items-center gap-1.5">
+                    <span className={`h-2.5 w-2.5 rounded-full ${color.dot}`} aria-hidden="true" />
+                    <span>{line.category}</span>
+                    <span className="font-mono text-slate-400">{formatPercent(line.percent)}</span>
+                  </span>
+                );
+              })}
 
-          {unallocated > 0 ? (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-white/15" aria-hidden="true" />
-              <span>Unallocated</span>
-              <span className="font-mono text-slate-400">
-                {formatMoney(unallocated, budget.currency)}
-              </span>
-            </span>
-          ) : null}
+              {budget.reserve > 0 ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-sm"
+                    style={RESERVE_STRIPE_STYLE}
+                    aria-hidden="true"
+                  />
+                  <span>Reserve</span>
+                  <span className="font-mono text-slate-400">{formatPercent(reservePercent)}</span>
+                </span>
+              ) : null}
+
+              {unallocated > 0 ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-white/15" aria-hidden="true" />
+                  <span>Unallocated</span>
+                  <span className="font-mono text-slate-400">
+                    {formatMoney(unallocated, budget.currency)}
+                  </span>
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
       </div>
 

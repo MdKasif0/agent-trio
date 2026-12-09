@@ -91,6 +91,65 @@ function budgetIssues(input: EventInput, plan: EventPlan): Issue[] {
   return out;
 }
 
+function foodShareIssues(input: EventInput, plan: EventPlan): Issue[] {
+  const foodAmount = plan.budget.lines
+    .filter((line) => FOOD.test(line.category))
+    .reduce((sum, line) => sum + line.amount, 0);
+  if (input.budget <= 0 || foodAmount / input.budget <= 0.4) return [];
+  return [
+    issue({
+      section: "budget",
+      severity: "major",
+      problem: `Food and catering take ${(foodAmount / input.budget * 100).toFixed(1)}% of the total budget, above the 40% limit.`,
+      fix: `Reduce food and catering spending to at most ${money(input.budget * 0.4, input.currency)} (40% of the total budget).`,
+    }),
+  ];
+}
+
+function essentialChecklistIssues(input: EventInput, plan: EventPlan): Issue[] {
+  const text = plan.checklist.map((item) => `${item.task} ${item.category}`).join(" ").toLowerCase();
+  const required: { name: string; matches: RegExp; fix: string }[] = [
+    {
+      name: "venue",
+      matches: /\b(venue|location|hall|site|premises|facility|auditorium|room|space|campus)\b/i,
+      fix: "Add a checklist task to book and confirm the event venue.",
+    },
+    {
+      name: "food/catering",
+      matches: FOOD,
+      fix: "Add a checklist task to arrange and confirm food or catering for the guests.",
+    },
+    {
+      name: "invitations/registration/promotion",
+      matches: /\b(invitation|invitations|invite|invites|registration|register|promotion|promote|marketing|publicity|outreach)\b/i,
+      fix: "Add a checklist task to send invitations, open registration, or promote the event.",
+    },
+    {
+      name: "first aid/medical",
+      matches: /\b(first aid|medical|medic|health|ambulance)\b/i,
+      fix: "Add a checklist task to arrange first-aid supplies and medical support for the event.",
+    },
+  ];
+  if (/\b(college|fest|university)\b/i.test(input.eventType)) {
+    required.push({
+      name: "college-authority permission/approval",
+      matches: /(?=.*\b(permission|approval|authorize|authorization)\b)(?=.*\b(college|university|campus|authorit(?:y|ies)|administration|dean)\b)/i,
+      fix: "Add a checklist task to obtain event permission or approval from the college/university authorities.",
+    });
+  }
+
+  return required
+    .filter((requirement) => !requirement.matches.test(text))
+    .map((requirement) =>
+      issue({
+        section: "checklist",
+        severity: "major",
+        problem: `The checklist is missing an essential task for ${requirement.name}.`,
+        fix: requirement.fix,
+      }),
+    );
+}
+
 function checklistIssues(input: EventInput, plan: EventPlan): Issue[] {
   const out: Issue[] = [];
   const items = plan.checklist;
@@ -113,7 +172,7 @@ function checklistIssues(input: EventInput, plan: EventPlan): Issue[] {
   if (uncovered.length > 0) {
     out.push(issue({ section: "checklist", severity: "minor", problem: `No checklist task covers budget categories: ${uncovered.map((u) => u.category).join(", ")}.`, fix: `Add a booking/purchase task for each: ${uncovered.map((u) => u.category).join(", ")}.` }));
   }
-  return out;
+  return [...out, ...essentialChecklistIssues(input, plan)];
 }
 
 /** Run every rule check. Returns issues sorted most severe first. */
@@ -121,6 +180,7 @@ export function runRuleChecks(input: EventInput, plan: EventPlan): Issue[] {
   const order = { critical: 0, major: 1, minor: 2 } as const;
   return [
     ...budgetIssues(input, plan),
+    ...foodShareIssues(input, plan),
     ...scheduleIssues(input, plan.schedule),
     ...checklistIssues(input, plan),
   ].sort((a, b) => order[a.severity] - order[b.severity]);

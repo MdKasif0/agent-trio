@@ -8,7 +8,7 @@ import HowItWorks from "@/components/HowItWorks";
 import ChecklistView from "@/components/plan/ChecklistView";
 import IssuesView from "@/components/plan/IssuesView";
 import ScheduleView from "@/components/plan/ScheduleView";
-import { planToMarkdown } from "@/lib/exportPlan";
+import { planToICS, planToJSON, planToMarkdown } from "@/lib/exportPlan";
 import { runAgentTrio } from "@/lib/orchestrator";
 import type { AgentEvent, EventInput, FinalResult } from "@/lib/types";
 
@@ -63,6 +63,28 @@ export default function Home() {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+
+  const download = (content: string, ext: "ics" | "json", type: string) => {
+    if (!result) return;
+    const slug = result.input.eventType.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "event";
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `${slug}-${result.input.date}.${ext}` });
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Schedule slots named in still-open schedule issues from the last review get highlighted.
+  const lastReview = result?.reviews[result.reviews.length - 1];
+  const flaggedIds =
+    result && lastReview
+      ? result.plan.schedule
+          .filter((it) =>
+            lastReview.issues.some(
+              (i) => i.section === "schedule" && !i.resolved && i.problem.toLowerCase().includes(it.title.toLowerCase()),
+            ),
+          )
+          .map((it) => it.id)
+      : [];
 
   const issuesCaught = result?.reviews.reduce((n, r) => n + r.issues.length, 0) ?? 0;
   const fixed = result?.reviews.reduce((n, r) => n + r.issues.filter((i) => i.resolved).length, 0) ?? 0;
@@ -133,9 +155,21 @@ export default function Home() {
                 {result.rounds > 1 ? "s" : ""} · {issuesCaught} issue{issuesCaught === 1 ? "" : "s"} caught, {fixed} fixed
               </p>
             </div>
-            <div className="no-print flex gap-2">
+            <div className="no-print flex flex-wrap gap-2">
               <button onClick={copyMarkdown} className="rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm hover:bg-white/15">
                 {copied ? "Copied!" : "Copy as Markdown"}
+              </button>
+              <button
+                onClick={() => result && download(planToICS(result), "ics", "text/calendar")}
+                className="rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm hover:bg-white/15"
+              >
+                Add to calendar
+              </button>
+              <button
+                onClick={() => result && download(planToJSON(result), "json", "application/json")}
+                className="rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm hover:bg-white/15"
+              >
+                JSON
               </button>
               <button onClick={() => window.print()} className="rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm hover:bg-white/15">
                 Print / PDF
@@ -172,7 +206,7 @@ export default function Home() {
           </div>
 
           <div role="tabpanel">
-            {tab === "schedule" && <ScheduleView items={result.plan.schedule} />}
+            {tab === "schedule" && <ScheduleView items={result.plan.schedule} flaggedIds={flaggedIds} />}
             {tab === "budget" && <BudgetView budget={result.plan.budget} guests={result.input.guests} />}
             {tab === "checklist" && <ChecklistView items={result.plan.checklist} />}
             {tab === "review" && <IssuesView reviews={result.reviews} />}

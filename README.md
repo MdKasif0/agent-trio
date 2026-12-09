@@ -32,7 +32,7 @@ flowchart TD
 - **Live agent timeline:** follow the agents' steps, progress, findings and revisions as they happen.
 - **Hybrid audit:** deterministic code checks arithmetic, timings and deadlines; the AI reviewer looks for practical risks the rules cannot see.
 - **“What the Devil's Advocate caught” report:** review rounds show each issue, its source, suggested fix and whether a later round resolved it.
-- **Useful exports:** copy the completed plan as Markdown or use the browser's Print / PDF flow.
+- **Useful exports:** copy the plan as Markdown, add the whole schedule to your calendar (.ics), download JSON, or print / save as PDF.
 - **Whitelisted agent API:** the server route accepts only the four defined agent roles; it is not an open LLM proxy.
 - **Serverless-friendly requests:** each agent call is a short, bounded JSON request rather than one long-running model session.
 
@@ -42,9 +42,9 @@ flowchart TD
 |---|---|
 | Inputs | Event type, date, budget in INR, guest count, optional city and notes, and start/end times |
 | Outputs | Timed schedule with owners and logistics; category budget with reserve; preparation checklist with deadlines, owners and priorities |
-| Presets | College fest, workshop and birthday party; each fills the form with an editable example |
+| Presets | College fest, workshop, birthday party and wedding reception (realistic ₹ budgets); each fills the form with an editable example |
 | Review | Rule and AI findings grouped by round, severity and plan section, with fixes and resolved status |
-| Plan tools | Live activity timeline, checklist filters and completion state, Markdown copy, and browser print-to-PDF |
+| Plan tools | Live activity timeline, budget donut chart, T-minus checklist buckets with filters and completion state, flagged schedule items, Markdown copy, calendar (.ics) and JSON download, print-to-PDF |
 
 ## Tech stack
 
@@ -110,6 +110,8 @@ The full system prompts, required JSON shapes, prompt-engineering notes and dete
 | Workhorse | Turn assigned steps into structured schedule, budget and checklist sections while respecting hard constraints. |
 | Workhorse in fix mode | Apply review findings to a section while preserving everything else, returning the complete corrected section. |
 | Devil's Advocate | Find practical risks beyond the supplied rule-check findings and give actionable fixes or approval. |
+
+**Build prompts:** every prompt given to the lead AI and every brief it sent to the helper AIs is logged verbatim, step by step, in [PROMPTS.md](PROMPTS.md).
 
 ## How it was built
 

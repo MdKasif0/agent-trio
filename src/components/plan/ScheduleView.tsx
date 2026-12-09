@@ -55,9 +55,16 @@ function compareScheduleItems(a: ScheduleItem, b: ScheduleItem): number {
   return a.title.localeCompare(b.title);
 }
 
-/** Vertical event schedule timeline sorted by start time, highlighting free-time gaps over 30 minutes. */
-export default function ScheduleView({ items }: { items: ScheduleItem[] }) {
+/** Vertical event schedule timeline sorted by start time, highlighting free-time gaps over 30 minutes and flagged slots. */
+export default function ScheduleView({
+  items,
+  flaggedIds = [],
+}: {
+  items: ScheduleItem[];
+  flaggedIds?: string[];
+}) {
   const sortedItems = [...items].sort(compareScheduleItems);
+  const flaggedSet = new Set(flaggedIds);
 
   if (sortedItems.length === 0) {
     return (
@@ -96,6 +103,7 @@ export default function ScheduleView({ items }: { items: ScheduleItem[] }) {
           const prevItem = index > 0 ? sortedItems[index - 1] : null;
           const gapMinutes = prevItem ? computeGapMinutes(prevItem.end, item.start) : null;
           const durationMinutes = computeDurationMinutes(item.start, item.end);
+          const isFlagged = flaggedSet.has(item.id);
 
           return (
             <li key={`${item.id}-${index}`} className="relative space-y-3">
@@ -118,9 +126,19 @@ export default function ScheduleView({ items }: { items: ScheduleItem[] }) {
                 </div>
               ) : null}
 
-              <div className="relative rounded-2xl border border-white/10 bg-white/5 p-5 transition-colors hover:border-white/20">
+              <div
+                className={`relative rounded-2xl border bg-white/5 p-5 transition-colors ${
+                  isFlagged
+                    ? "border-rose-400/50 ring-1 ring-rose-400/40 hover:border-rose-400/70"
+                    : "border-white/10 hover:border-white/20"
+                }`}
+              >
                 <span
-                  className="absolute top-6 -left-[25.5px] h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_0_4px_rgba(251,191,36,0.16)] sm:-left-[29.5px]"
+                  className={`absolute top-6 -left-[25.5px] h-2.5 w-2.5 rounded-full sm:-left-[29.5px] ${
+                    isFlagged
+                      ? "bg-rose-400 shadow-[0_0_0_4px_rgba(251,113,133,0.2)]"
+                      : "bg-amber-400 shadow-[0_0_0_4px_rgba(251,191,36,0.16)]"
+                  }`}
                   aria-hidden="true"
                 />
 
@@ -133,6 +151,12 @@ export default function ScheduleView({ items }: { items: ScheduleItem[] }) {
                       {durationMinutes !== null ? (
                         <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-xs text-slate-300">
                           {`${durationMinutes} min`}
+                        </span>
+                      ) : null}
+                      {isFlagged ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-400/15 px-2.5 py-0.5 text-xs font-medium text-rose-300">
+                          <span className="h-1.5 w-1.5 rounded-full bg-rose-400" aria-hidden="true" />
+                          {"Flagged by Devil's Advocate"}
                         </span>
                       ) : null}
                     </div>
