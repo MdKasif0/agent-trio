@@ -77,6 +77,8 @@ export interface Issue {
   source: "rule" | "ai"; // deterministic code check vs LLM review
   stepId?: string; // plan step the issue targets (AI issues)
   resolved?: boolean; // set true once a later review no longer finds it
+  /** The problem is in the brief itself (e.g. impossible budget): the Workhorse cannot fix it, so it never blocks a round. */
+  unfixable?: boolean;
 }
 
 export interface ReviewResult {
@@ -115,6 +117,8 @@ export interface FinalResult {
   verified: boolean; // true only when no critical issue remains AND every rule check passes
   remainingIssues: Issue[]; // unresolved issues after the last round (never hidden)
   revisionLog: RevisionEntry[];
+  /** Set when this plan came from a what-if re-run of an earlier plan. */
+  whatIf?: { budgetFrom: number; guestsFrom: number };
 }
 
 /** One live event from the agents, driving the activity feed. */
@@ -133,6 +137,7 @@ export interface AgentEvent {
     | "issue" // one problem found (data: Issue)
     | "fix" // one before -> after change (data: RevisionEntry)
     | "round" // review loop progress (data: RoundInfo)
+    | "artifact" // the plan so far, after a section is drafted or fixed (data: EventPlan)
     | "final" // data: FinalResult
     | "error";
   text: string;

@@ -378,18 +378,18 @@ export default function AgentFeed({
         }
       `}</style>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {TRIO_CARDS.map((agent) => {
           const isWorking = running && latestEvent?.agent === agent.id;
           return (
             <article
               key={agent.id}
-              className={`rounded-2xl border bg-white/5 p-5 transition-colors ${
+              className={`rounded-xl border bg-white/5 p-2.5 text-center transition-colors sm:p-3 ${
                 isWorking ? agent.activeCardClass : "border-white/10"
               }`}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex min-w-[132px] flex-1 items-center gap-3">
+              <div className="flex flex-col items-center gap-2">
+                <div className="flex flex-col items-center gap-1.5">
                   <span
                     aria-hidden="true"
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${agent.avatarClass}`}
@@ -397,7 +397,7 @@ export default function AgentFeed({
                     {agent.initials}
                   </span>
                   <div className="min-w-0">
-                    <h3 className="text-sm font-semibold leading-snug text-slate-100">
+                    <h3 className="text-xs font-semibold leading-snug text-slate-100 sm:text-sm">
                       {agent.name}
                     </h3>
                     {agent.badge ? (
@@ -427,7 +427,7 @@ export default function AgentFeed({
               </div>
 
               {agent.role ? (
-                <p className="mt-3 text-xs leading-relaxed text-slate-400">{agent.role}</p>
+                <p className="mt-2 hidden text-[11px] leading-snug text-slate-400 xl:block">{agent.role}</p>
               ) : null}
             </article>
           );

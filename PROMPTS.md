@@ -174,6 +174,47 @@ Review their output before committing.
 - `src/lib/orchestrator.test.ts`: 8 tests with a mocked `/api/agent` (approved in round 1, advocate forces a budget fix with before → after, AI review failure, cancellation, wave ordering, safety net). Suite: 39 / 39 pass. `npm run smoke` passes.
 - Copilot's README draft was written while the loop was mid-rewrite and said the safety net / revision log / Verified state did not exist; the lead AI corrected those lines.
 
+### Step 10 — Product experience (Step 4 of the build spec)
+**Purpose:** turn the app into a real product: live split layout, Risks & Fixes tab, exports with a one-page print view, a what-if re-plan, polish; delegate exporter tests and CI.
+
+````text
+if its not done then do these things:
+
+Step 4: wire the experience together and make it look like a real product. Log this prompt in PROMPTS.md.
+
+1. src/app/page.tsx flow: Hero (one line: "Three AI agents plan your event — and argue until it's right") → EventForm → on submit, a split layout: left = AgentFeed + RoundTracker streaming live from runTrio's onEvent; right = results tabs (Schedule / Budget / Checklist / Risks & Fixes) that fill in as artifacts arrive.
+2. The "Risks & Fixes" tab is our differentiator: list every issue the Devil's Advocate or the rules caught, what Workhorse changed, and which round. Show a "Verified ✓" or "Needs attention" banner. Flagged schedule items and budget lines are highlighted in the other tabs.
+3. Export bar: Copy as Markdown, Download .ics (add the schedule to your calendar), Download JSON, and Print/Save PDF (add a print stylesheet that renders a clean one-page plan).
+4. A "What-if" panel after the plan is done: sliders for budget −30%..+30% and guests −30%..+50%. Re-running sends the current plan + the new constraints to the Trio (Mastermind decides what to change, Workhorse adjusts, Devil's Advocate re-checks) instead of starting from scratch.
+5. Polish: responsive down to 375px, dark theme by default with good contrast, loading skeletons, empty and error states with retry, a Cancel button, ₹ formatting with Indian grouping (1,25,000), and keyboard-accessible controls with labels. Save the last plan in localStorage inside try/catch.
+6. Review Antigravity's components and refactor them for consistency (spacing, colours, typography) so the whole page feels like one design system.
+Run the build and test all 4 presets end to end in the browser, fix bugs, then commit.
+
+Parallel (background):
+- COPILOT TASK E: add tests for exporters.ts (valid ICS format, markdown contains all sections), and a GitHub Actions workflow .github/workflows/ci.yml that runs lint + test + build on push. Only those files.
+````
+
+**How it was applied:** new `page.tsx` (hero → form that collapses into a summary bar → war room on the left, results on the right that fill in from new `artifact` events). New `RisksFixesView` (Verified ✓ / Needs attention banner, every issue per round with Fixed/Open, the Workhorse's before → after changes per round, remaining risks), `WhatIfPanel` + `runWhatIf()` in the orchestrator (Mastermind returns 1–4 change steps for the affected sections, Workhorse revises the current plan, then the normal review loop), `PrintPlan` + an A4 print stylesheet, flagged budget lines in `BudgetView`, retry / cancel / skeletons / localStorage restore. Antigravity's agent cards were made compact for the narrow column and the page grid fixed for 375 px. Tested in the browser: Birthday party (Verified in 12 s), what-if −30 % budget / +20 % guests (adjusted, re-reviewed, Verified), College fest (Verified in 14 s), all tabs at 375 px with no horizontal scroll.
+
+### Step 11 — Ship it (Step 5 of the build spec)
+**Purpose:** harden (all checks, every preset twice, edge cases), security scan, deploy, finish the README with screenshots, run the submission checklist and draft the LinkedIn post.
+
+````text
+if its not done then do these things:
+
+Step 5: ship it. Log this prompt in PROMPTS.md.
+
+1. Hardening: run lint, typecheck, tests and the build — everything must pass. Run each preset 2 times and an edge case (tiny budget ₹2,000 with 100 guests; same-day event; 1 guest). The app must respond gracefully: the Devil's Advocate should flag an impossible budget clearly rather than produce nonsense.
+2. Security check: grep the whole repo and git history for "gsk_" and any key-like strings; confirm .env.local is untracked; confirm the API route never exposes the key or a stack trace.
+3. Deploy: deploy to Vercel (or Netlify) from the GitHub repo, and set GROQ_API_KEY and the model env vars in the dashboard. Open the live URL and run one full plan there.
+4. README (Presentation is 10 points): finish it — live link at the top, a 3-line pitch, the mermaid agent-flow diagram, a "Why three agents beat one" section with a real example from a test run (what the Devil's Advocate caught and how Workhorse fixed it), features, tech stack, run-locally steps, env vars table, "How it was built" (Claude Code orchestrating Antigravity CLI + Copilot CLI in parallel, with the task split), and a "Key prompts" section summarising the 3 agent system prompts with a link to PROMPTS.md. Add 2–3 screenshots taken from the live app (compressed, keep the repo < 10 MB).
+5. Final submission checks, and report each as pass/fail: repo public; exactly one branch (`git branch -a`); repo size < 10 MB; no secrets; README has the live link; PROMPTS.md complete; the live link works in a private window.
+6. Draft a LinkedIn post (under 200 words) that tags Syntax Squad and Hack2skill, has the repo link and live link, a hook line, 3 bullets on what makes it unique, and hashtags #PromptWars #Hack2skill #BuildWithAI. Save it as LINKEDIN_POST.md for me to copy (don't commit it if I say so).
+Commit and push.
+````
+
+**How it was applied:** see the "Submission checks" notes at the end of this file. Added a feasibility rule (`feasibilityIssues`): a budget under ₹150 per guest is flagged up front as a critical, *unfixable* problem with concrete options, so the loop does not waste rounds on it and the plan is never marked Verified. `scripts/e2e.ts` (`npm run e2e`) runs the real orchestrator for every preset twice plus the three edge cases. Deployed with the Netlify CLI; `GROQ_API_KEY` was added in the Netlify dashboard by the user (the lead AI never handles the key).
+
 ---
 
 ## Part 2 — Claude Code → helper AIs
@@ -406,3 +447,24 @@ Create exactly these 2 files:
 
 Style: dark theme, cards `rounded-2xl border border-white/10 bg-white/5 p-5`, text `text-slate-100`, muted `text-slate-400`. Mobile first.
 ````
+
+### H10 — Copilot Task E: exporter tests + GitHub Actions CI (Step 10)
+Command: `copilot -p "$(cat prompts/build/copilot-exporter-tests-ci.md)" -s --allow-all-tools --no-ask-user --deny-tool='shell(git push)' --deny-tool='shell(git commit)' --deny-tool='shell(git checkout)' > .agents/logs/copilot-3.log 2>&1`
+
+````text
+You are adding tests and CI to "Agent Trio" (Next.js 16, TypeScript, vitest already configured, see package.json scripts: lint, test, build). Read src/lib/exportPlan.ts, src/lib/exportPlan.test.ts, src/lib/types.ts and package.json first.
+
+Only create/edit the files listed. Do not run git. Do not install new dependencies. Import types only from src/lib/types.ts and do not modify it.
+
+Files you may create/edit:
+1. `src/lib/exportPlan.test.ts` — extend the existing tests (keep the ones that exist). Add:
+   - planToICS produces a valid iCalendar file: starts with BEGIN:VCALENDAR, ends with END:VCALENDAR, has VERSION:2.0 and PRODID, every line ends with CRLF, one VEVENT per schedule item, each VEVENT has UID, DTSTAMP, DTSTART and DTEND in YYYYMMDDTHHMMSS form, commas/semicolons/newlines in titles are escaped, no line longer than 75 octets unless the exporter folds lines (if it does not fold, assert only what it does).
+   - planToMarkdown contains every section: the event title, Schedule, Budget (with every line category and the reserve), Checklist (every task), and the Devil's Advocate / risks section; amounts use Indian grouping (e.g. 1,25,000) when currency is INR.
+   - planToJSON round-trips through JSON.parse with the same plan.
+   Use a fixture FinalResult that satisfies the full type (including verified, remainingIssues, revisionLog).
+2. `.github/workflows/ci.yml` — on push and pull_request to main: ubuntu-latest, actions/checkout@v4, actions/setup-node@v4 with node 22 and npm cache, `npm ci`, `npm run lint`, `npm test`, `npm run build`. The build must not need a real GROQ_API_KEY (set env GROQ_API_KEY: dummy-for-build at job level).
+
+If an assertion fails because of a real bug in exportPlan.ts, do NOT edit exportPlan.ts: instead mark that test with `it.fails` / or skip it and write a one-line comment explaining the bug, and mention it in your final summary.
+Run `npx vitest run src/lib/exportPlan.test.ts` to check your work.
+````
+Result: reviewed by the lead AI; tests pass, workflow runs lint + test + build on Node 22, no exporter bugs found.

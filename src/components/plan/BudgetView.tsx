@@ -47,10 +47,14 @@ function formatPercent(percent: number): string {
 export default function BudgetView({
   budget,
   guests,
+  flaggedIds = [],
 }: {
   budget: BudgetPlan;
   guests: number;
+  /** Budget line ids the Devil's Advocate flagged; highlighted in the table. */
+  flaggedIds?: string[];
 }) {
+  const flagged = new Set(flaggedIds);
   const allocated = budget.lines.reduce((sum, line) => sum + line.amount, 0);
   const totalCommitted = allocated + budget.reserve;
   const difference = totalCommitted - budget.total;
@@ -363,14 +367,22 @@ export default function BudgetView({
                   const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
                   const barWidth = Math.min(100, Math.max(0, line.percent));
                   return (
-                    <tr key={`${line.id}-${index}`} className="align-top">
+                    <tr
+                      key={`${line.id}-${index}`}
+                      className={`align-top ${flagged.has(line.id) ? "bg-rose-500/10 ring-1 ring-inset ring-rose-400/40" : ""}`}
+                    >
                       <td className="py-3.5 pr-4 font-medium text-slate-100">
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2.5">
                           <span
                             className={`h-2.5 w-2.5 shrink-0 rounded-full ${color.dot}`}
                             aria-hidden="true"
                           />
                           <span>{line.category}</span>
+                          {flagged.has(line.id) && (
+                            <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300">
+                              Flagged
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="py-3.5 pr-4 text-right font-mono whitespace-nowrap tabular-nums text-slate-100">

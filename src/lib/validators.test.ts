@@ -235,3 +235,19 @@ describe("checklist rules", () => {
     expect(ruleIssue(input({ eventType: "College Open Day" }), plan({ checklist: approvedTasks }), "college-authority")).toBeUndefined();
   });
 });
+
+describe("feasibilityIssues", () => {
+  it("flags an impossible budget as a critical, unfixable issue", async () => {
+    const { feasibilityIssues } = await import("./validators");
+    const issues = feasibilityIssues({ eventType: "Party", date: "2030-01-01", budget: 2000, guests: 100, currency: "INR" });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ severity: "critical", unfixable: true, section: "budget" });
+    expect(issues[0].problem).toContain("not realistic");
+    expect(issues[0].fix).toContain("13"); // 2000 / 150 = 13 guests
+  });
+
+  it("accepts a realistic budget", async () => {
+    const { feasibilityIssues } = await import("./validators");
+    expect(feasibilityIssues({ eventType: "Party", date: "2030-01-01", budget: 15000, guests: 30, currency: "INR" })).toEqual([]);
+  });
+});

@@ -18,6 +18,22 @@ body {
 }
 
 @media print {
-  body { background: white !important; color: black !important; }
+  @page { size: A4; margin: 12mm; }
+  html, body { background: white !important; color: #111 !important; }
   .no-print { display: none !important; }
+  .print-plan { font: 10.5px/1.35 system-ui, sans-serif; color: #111; }
+  .print-plan h1 { font-size: 18px; font-weight: 700; margin: 0; }
+  .print-plan h2 { font-size: 12px; font-weight: 700; margin: 10px 0 4px; border-bottom: 1px solid #ccc; text-transform: uppercase; letter-spacing: .04em; }
+  .print-plan .meta { color: #444; margin: 2px 0 6px; }
+  .print-plan .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .print-plan table { width: 100%; border-collapse: collapse; }
+  .print-plan td { padding: 2px 4px 2px 0; vertical-align: top; border-bottom: 1px solid #eee; }
+  .print-plan .num { text-align: right; white-space: nowrap; }
+  .print-plan .nowrap { white-space: nowrap; }
+  .print-plan .total td { font-weight: 700; border-top: 1px solid #999; }
+  .print-plan ul { margin: 0; padding-left: 14px; }
+  .print-plan ul.checks { list-style: none; padding-left: 0; }
+  .print-plan .muted { color: #666; }
+  .print-plan .foot { margin-top: 10px; font-size: 9px; }
+  .print-plan section, .print-plan li, .print-plan tr { break-inside: avoid; }
 }

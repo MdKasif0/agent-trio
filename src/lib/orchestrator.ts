@@ -19,7 +19,7 @@ import type {
   ScheduleItem,
   Section,
 } from "./types";
-import { daysUntil, runRuleChecks, toMinutes } from "./validators";
+import { daysUntil, feasibilityIssues, runRuleChecks, toMinutes } from "./validators";
 
 /** Review rounds: draft -> review 1 -> fix -> review 2 -> fix -> review 3. */
 export const MAX_ROUNDS = 3;
@@ -335,6 +335,10 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
   emit("mastermind", "steps", `Assigned ${steps.length} steps to the Workhorse.`, steps);
   for (const st of steps) emit("mastermind", "message", `Mastermind assigned '${st.title}' to Workhorse`, { stepId: st.id });
 
+  for (const i of feasibilityIssues(input)) {
+    emit("devils_advocate", "issue", `Before we start: ${i.problem}`, i);
+  }
+
   // 2. WORKHORSE — sections in dependency order, at most 2 at a time
   const bySection = (s: Section) => steps.filter((x) => x.section === s);
   const plan: EventPlan = {
@@ -357,6 +361,7 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
       const sec = wave[k];
       Object.assign(plan, res.plan);
       drafted.add(sec);
+      emit("workhorse", "artifact", `Drafted the ${sec}`, structuredClone(plan));
       for (const st of bySection(sec)) {
         st.status = "done";
         emit("workhorse", "step_done", `Done ${st.id}: ${st.title}`, { ...st });
@@ -365,9 +370,28 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
     });
   }
 
-  // 3-5. REVIEW LOOP — rule checks, then Devil's Advocate, then targeted fixes
+  return reviewLoop({ input, brief, steps, plan, emit, signal, revisionLog: [] });
+}
+
+interface LoopCtx {
+  input: EventInput;
+  brief: string;
+  steps: PlanStep[];
+  plan: EventPlan;
+  emit: Emit;
+  signal?: AbortSignal;
+  revisionLog: RevisionEntry[];
+  whatIf?: FinalResult["whatIf"];
+}
+
+/** 3-6. Review rounds (rule checks, then Devil's Advocate, then targeted fixes), safety net, verdict. */
+async function reviewLoop(ctx: LoopCtx): Promise<FinalResult> {
+  const { input, brief, steps, plan, emit, signal, revisionLog } = ctx;
+  const check = () => {
+    if (signal?.aborted) throw abortError(signal);
+  };
+  const bySection = (s: Section) => steps.filter((x) => x.section === s);
   const reviews: ReviewResult[] = [];
-  const revisionLog: RevisionEntry[] = [];
   let risks: string[] = [];
   const round = (info: RoundInfo, text: string) => emit("system", "round", text, info);
 
@@ -413,7 +437,9 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
     const issues = [...ruleIssues, ...aiIssues];
     // Round 1: critical + major block. Later rounds: only critical issues and failed rule checks
     // block, so the reviewer can't keep moving the goalposts with fresh nitpicks.
-    const blocking = issues.filter((i) => i.severity === "critical" || (i.severity === "major" && (r === 1 || i.source === "rule")));
+    const blocking = issues.filter(
+      (i) => !i.unfixable && (i.severity === "critical" || (i.severity === "major" && (r === 1 || i.source === "rule"))),
+    );
     const verdict: ReviewResult["verdict"] = blocking.length ? "revise" : "approve";
     const now = new Set(issues.map(issueKey));
     for (const prev of reviews) for (const i of prev.issues) if (!now.has(issueKey(i))) i.resolved = true;
@@ -448,6 +474,7 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
         Object.assign(plan, res.plan);
         bySection(sec).forEach((st) => (st.status = "revised"));
         const changes = diffSection(before, plan, sec, input, r);
+        emit("workhorse", "artifact", `Revised the ${sec}`, structuredClone(plan));
         revisionLog.push(...changes);
         for (const ch of changes.slice(0, 6)) {
           emit("workhorse", "fix", `${ch.label}: ${ch.before} → ${ch.after}${ch.note ? `, ${ch.note}` : ""}`, ch);
@@ -468,6 +495,7 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
     revisionLog.push(ch);
     emit("system", "fix", `Safety net — ${ch.label}: ${ch.before} → ${ch.after}, ${ch.note}`, ch);
   }
+  if (net.length) emit("system", "artifact", "Budget scaled to fit", structuredClone(plan));
   const finalRules = runRuleChecks(input, plan);
   const lastAi = reviews[reviews.length - 1].issues.filter((i) => i.source === "ai");
   const remainingIssues = [...finalRules, ...lastAi];
@@ -489,6 +517,7 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
     verified,
     remainingIssues,
     revisionLog,
+    whatIf: ctx.whatIf,
   };
   emit(
     "system",
@@ -499,4 +528,125 @@ async function runInner(input: EventInput, emit: Emit, signal?: AbortSignal): Pr
     result,
   );
   return result;
+}
+
+const WhatIfZ = z.object({
+  analysis: z.string().default(""),
+  steps: z
+    .array(z.object({ id: z.string().optional(), section: SectionZ, title: z.string(), instructions: z.string(), dependsOn: z.array(z.string()).default([]) }))
+    .min(1)
+    .max(4),
+});
+
+/**
+ * What-if: re-plan an existing result under new constraints instead of starting from scratch.
+ * Mastermind decides which sections must change, Workhorse adjusts only those, Devil's Advocate re-checks.
+ */
+export async function runWhatIf(
+  prev: FinalResult,
+  change: { budget: number; guests: number },
+  onEvent: (e: AgentEvent) => void,
+  signal?: AbortSignal,
+): Promise<FinalResult> {
+  let n = 0;
+  const emit: Emit = (agent, kind, text, data) => onEvent({ id: `w${++n}`, ts: Date.now(), agent, kind, text, data });
+  setRateLimitListener((sec) => emit("system", "message", `AI provider rate limit hit — waiting ${sec}s and retrying…`));
+  try {
+    return await whatIfInner(prev, change, emit, signal);
+  } catch (e) {
+    if ((e as Error).name === "AbortError" || signal?.aborted) {
+      emit("system", "error", "What-if cancelled.");
+      throw abortError(signal);
+    }
+    emit("system", "error", `The team could not finish the what-if: ${(e as Error).message}`);
+    throw e;
+  } finally {
+    setRateLimitListener(null);
+  }
+}
+
+async function whatIfInner(
+  prev: FinalResult,
+  change: { budget: number; guests: number },
+  emit: Emit,
+  signal?: AbortSignal,
+): Promise<FinalResult> {
+  const old = prev.input;
+  const input: EventInput = { ...old, budget: Math.round(change.budget), guests: Math.max(1, Math.round(change.guests)) };
+  const plan: EventPlan = structuredClone(prev.plan);
+  plan.budget = { ...plan.budget, total: input.budget };
+  const brief = describeEvent(input, daysUntil(input.date));
+  const c = input.currency;
+  const changeText = [
+    input.budget !== old.budget ? `Budget ${fmtMoney(old.budget, c)} → ${fmtMoney(input.budget, c)}` : "",
+    input.guests !== old.guests ? `Guests ${old.guests} → ${input.guests}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  emit("system", "message", `What-if: ${changeText || "no change"}. Revising the current plan instead of starting over.`);
+
+  // 1. Mastermind decides what has to change
+  emit("mastermind", "thinking", "Working out which parts of the plan the new numbers affect…");
+  let steps: PlanStep[];
+  try {
+    const mm = await chatJSON(
+      "mastermind",
+      `EVENT BRIEF (UPDATED)\n${brief}\n\nWHAT-IF CHANGE\n${changeText}\n\nCURRENT PLAN (built for the old numbers)\nSchedule: ${sectionJson(plan, "schedule")}\nBudget: ${sectionJson(plan, "budget")}\nChecklist: ${sectionJson(plan, "checklist")}\n\nThis is a WHAT-IF REVISION, not a new plan. Return 1-4 steps ONLY for the sections that must change because of the new numbers (the budget always changes when the budget or guest count changes; the schedule only if crowd size affects timings; the checklist only if new tasks are needed). Each step's instructions must say exactly what to change and by how much. Use the same JSON shape (analysis, steps); assumptions are optional.`,
+      WhatIfZ,
+      { maxTokens: 1200, signal },
+    );
+    steps = mm.steps.map((s, i) => ({
+      id: s.id || `W${i + 1}`,
+      section: s.section,
+      title: s.title,
+      instructions: s.instructions,
+      dependsOn: s.dependsOn,
+      assignee: "workhorse",
+      status: "pending",
+    }));
+    emit("mastermind", "message", mm.analysis || "Revision plan ready.");
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    emit("mastermind", "error", `Mastermind failed (${(e as Error).message}). Re-balancing the budget only.`);
+    steps = [];
+  }
+  if (!steps.some((s) => s.section === "budget")) {
+    steps.unshift({ id: "W0", section: "budget", title: "Re-balance the budget", instructions: `Re-split the budget for the new total ${input.budget} ${c} and ${input.guests} guests.`, assignee: "workhorse", status: "pending" });
+  }
+  emit("mastermind", "steps", `Sent ${steps.length} change(s) to the Workhorse.`, steps);
+  for (const st of steps) emit("mastermind", "message", `Mastermind assigned '${st.title}' to Workhorse`, { stepId: st.id });
+
+  // 2. Workhorse adjusts only those sections, in order budget -> schedule -> checklist
+  const revisionLog: RevisionEntry[] = [];
+  for (const sec of SECTIONS) {
+    const mine = steps.filter((s) => s.section === sec);
+    if (!mine.length) continue;
+    if (signal?.aborted) throw abortError(signal);
+    mine.forEach((st) => {
+      st.status = "working";
+      emit("workhorse", "step_start", `Working on ${st.id}: ${st.title}`, { ...st });
+    });
+    const user = `EVENT BRIEF (UPDATED)\n${brief}\n\nCURRENT ${sec.toUpperCase()}\n${sectionJson(plan, sec)}\n\nOTHER SECTIONS (for consistency)\n${SECTIONS.filter((x) => x !== sec)
+      .map((x) => `${x}: ${sectionJson(plan, x)}`)
+      .join("\n")}\n\nDEVIL'S ADVOCATE ISSUES TO FIX\n${mine.map((st) => `- ${st.id} [major] What-if change (${changeText}). FIX: ${st.instructions}`).join("\n")}\n\nReturn the full corrected ${sec} as JSON exactly in this shape:\n${FORMAT[sec]}`;
+    try {
+      const res = applySection(sec, await callSection(sec, "workhorse_fix", user, signal), input);
+      const before: EventPlan = structuredClone(plan);
+      Object.assign(plan, res.plan);
+      const changes = diffSection(before, plan, sec, input, 0);
+      revisionLog.push(...changes);
+      emit("workhorse", "artifact", `Adjusted the ${sec}`, structuredClone(plan));
+      for (const ch of changes.slice(0, 6)) emit("workhorse", "fix", `${ch.label}: ${ch.before} → ${ch.after}${ch.note ? `, ${ch.note}` : ""}`, ch);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      emit("workhorse", "error", `Could not adjust ${sec} (${(e as Error).message}); keeping the previous version.`);
+    }
+    mine.forEach((st) => {
+      st.status = "done";
+      emit("workhorse", "step_done", `Done ${st.id}: ${st.title}`, { ...st });
+    });
+  }
+
+  // 3. Devil's Advocate re-checks with the normal loop
+  return reviewLoop({ input, brief, steps, plan, emit, signal, revisionLog, whatIf: { budgetFrom: old.budget, guestsFrom: old.guests } });
 }

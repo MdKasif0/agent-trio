@@ -175,10 +175,31 @@ function checklistIssues(input: EventInput, plan: EventPlan): Issue[] {
   return [...out, ...essentialChecklistIssues(input, plan)];
 }
 
+/** Minimum realistic spend per guest for a hosted event in India (venue share + basic food). */
+export const MIN_INR_PER_GUEST = 150;
+
+/** Problems with the brief itself, which no amount of re-planning can fix. */
+export function feasibilityIssues(input: EventInput): Issue[] {
+  if (input.currency !== "INR" || input.guests <= 0) return [];
+  const perGuest = input.budget / input.guests;
+  if (perGuest >= MIN_INR_PER_GUEST) return [];
+  const maxGuests = Math.floor(input.budget / MIN_INR_PER_GUEST);
+  return [
+    issue({
+      section: "budget",
+      severity: "critical",
+      unfixable: true,
+      problem: `The budget is not realistic: ${money(input.budget, input.currency)} for ${input.guests} guests is only ${money(perGuest, input.currency)} per guest, below the ~${money(MIN_INR_PER_GUEST, input.currency)} per guest a basic hosted event needs.`,
+      fix: `Raise the budget to at least ${money(MIN_INR_PER_GUEST * input.guests, input.currency)}, cut the guest list to about ${maxGuests}, or make it a no-food / potluck event. The plan below is the best possible within the current limit.`,
+    }),
+  ];
+}
+
 /** Run every rule check. Returns issues sorted most severe first. */
 export function runRuleChecks(input: EventInput, plan: EventPlan): Issue[] {
   const order = { critical: 0, major: 1, minor: 2 } as const;
   return [
+    ...feasibilityIssues(input),
     ...budgetIssues(input, plan),
     ...foodShareIssues(input, plan),
     ...scheduleIssues(input, plan.schedule),
