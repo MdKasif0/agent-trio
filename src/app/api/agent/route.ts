@@ -42,10 +42,14 @@ export async function POST(request: Request) {
     return Response.json({ text, model });
   } catch (e) {
     const err = e as { status?: number; message?: string };
-    const status = err.status === 429 ? 429 : 502;
+    // "Request too large" can never succeed on retry, so don't report it as a 429.
+    const tooLarge = err.message?.includes("Request too large");
+    const status = tooLarge ? 413 : err.status === 429 ? 429 : 502;
     const retryAfter = (e as { headers?: Headers }).headers?.get?.("retry-after");
     const msg =
-      err.status === 429
+      tooLarge
+        ? "This request is larger than the AI provider's per-minute limit for this model."
+        : err.status === 429
         ? "The AI provider is rate-limiting us. Wait a few seconds and try again."
         : err.message?.includes("GROQ_API_KEY")
           ? "Server is missing its GROQ_API_KEY."

@@ -7,7 +7,7 @@ export const MODELS = {
   mastermind: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
   workhorse: process.env.GROQ_WORKER_MODEL || "openai/gpt-oss-20b",
   workhorse_fix: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
-  devils_advocate: process.env.GROQ_REVIEW_MODEL || "qwen/qwen3.8-27b",
+  devils_advocate: process.env.GROQ_REVIEW_MODEL || "openai/gpt-oss-20b",
 } as const;
 export const MODEL = MODELS.mastermind;
 
