@@ -6,7 +6,7 @@
 > Mastermind breaks your event into steps, Workhorse builds the schedule, budget and checklist, and Devil's Advocate hunts for what will go wrong and sends it back.
 > Code checks the maths, an AI checks the common sense, and you see every catch and every fix — nothing is hidden.
 
-![Agent Trio: live war room and verified plan](docs/screenshots/war-room.jpg)
+![Agent Trio landing page (dark theme)](docs/screenshots/hero.jpg)
 
 ## The problem
 
@@ -57,17 +57,18 @@ Impossible briefs are handled honestly: **₹2,000 for 100 guests** is flagged u
 - **What-if sliders** — budget −30…+30 %, guests −30…+50 %. Mastermind decides what must change, Workhorse adjusts the *current* plan, Devil's Advocate re-checks.
 - **Exports** — Copy as Markdown, Download `.ics` (schedule into your calendar), Download JSON, Print / Save PDF as a clean one-page A4 plan.
 - **Indian context by default** — ₹ with Indian grouping (₹1,25,000), four Indian presets (college fest, workshop, birthday, wedding reception), no invented vendor names or phone numbers.
+- **Paper & Ink design** — a warm, editorial design system with light and dark themes (follows your system setting, no flash on load), agent colours instead of generic "AI" gradients, and small, purposeful micro-interactions that respect reduced-motion. Spec in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
 - **Robust** — Cancel any time, retry on errors, rate-limit back-off, last plan saved locally, responsive down to 375 px, keyboard-accessible controls.
 
 ## Screenshots
 
-| Live war room | Risks & Fixes | Budget |
+| Live war room (light) | Risks & Fixes (light) | Budget (dark) |
 |---|---|---|
 | ![War room](docs/screenshots/war-room.jpg) | ![Risks and fixes](docs/screenshots/risks-fixes.jpg) | ![Budget](docs/screenshots/budget.jpg) |
 
 ## Tech stack
 
-- **Next.js 16** (App Router) + **React 19**, TypeScript, **Tailwind CSS v4**
+- **Next.js 16** (App Router) + **React 19**, TypeScript, **Tailwind CSS v4** (CSS-variable design tokens, light + dark)
 - **Groq** via `groq-sdk` — per-agent models (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`), JSON mode, 25 s timeout
 - **Zod** for request validation and agent-output validation (with an automatic retry that feeds the error back)
 - **Vitest** (42 tests: rule checks, exporters, the review loop with a mocked API), `tsx` smoke + end-to-end scripts

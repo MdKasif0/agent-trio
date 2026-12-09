@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
 import { PRESETS } from "@/lib/presets";
 import type { EventInput } from "@/lib/types";
 
@@ -17,9 +17,6 @@ type FormValues = {
 
 type FormField = keyof FormValues;
 type FormErrors = Partial<Record<FormField, string>>;
-
-const inputClassName =
-  "w-full rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500 disabled:cursor-not-allowed disabled:opacity-60";
 
 function localDateAfter(days: number): string {
   const date = new Date();
@@ -43,8 +40,14 @@ function createInitialValues(): FormValues {
   };
 }
 
+const currencyFormatter = new Intl.NumberFormat("en-IN", {
+  maximumFractionDigits: 0,
+});
+
 const presets = PRESETS.map((p) => ({
   label: p.label,
+  budget: p.input.budget,
+  guests: p.input.guests,
   values: (): FormValues => ({
     eventType: p.input.eventType,
     date: localDateAfter(p.daysAhead),
@@ -66,10 +69,17 @@ export default function EventForm({
 }) {
   const [values, setValues] = useState<FormValues>(createInitialValues);
   const [errors, setErrors] = useState<FormErrors>({});
+  const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const today = localDateAfter(0);
+  const budgetAmount = Number(values.budget);
+  const budgetPreview =
+    values.budget.trim() && Number.isFinite(budgetAmount)
+      ? `₹${currencyFormatter.format(budgetAmount)}`
+      : null;
 
   function updateField(field: FormField, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
+    setSelectedPreset(null);
     setErrors((current) => {
       const next = { ...current };
       delete next[field];
@@ -84,6 +94,7 @@ export default function EventForm({
   function applyPreset(preset: (typeof presets)[number]) {
     setValues(preset.values());
     setErrors({});
+    setSelectedPreset(preset.label);
   }
 
   function validate(): FormErrors {
@@ -140,6 +151,13 @@ export default function EventForm({
     });
   }
 
+  function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      event.currentTarget.requestSubmit();
+    }
+  }
+
   function handleChange(field: FormField) {
     return (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       updateField(field, event.target.value);
@@ -149,39 +167,52 @@ export default function EventForm({
   function errorFor(field: FormField) {
     const error = errors[field];
     return error ? (
-      <p className="mt-1 text-sm text-rose-400" id={`${field}-error`} role="alert">
+      <p className="mt-1 text-[13px] text-bad" id={`${field}-error`} role="alert">
         {error}
       </p>
     ) : null;
   }
 
   return (
-    <section className="rounded-2xl border border-white/10 bg-white/5 p-5">
-      <div className="mb-5">
-        <h2 className="text-lg font-semibold text-slate-100">Start planning</h2>
-        <p className="mt-1 text-sm text-slate-400">Choose a preset or tell us about your event.</p>
+    <section aria-label="Event details form">
+      <div className="mb-3">
+        <p className="text-[13px] text-ink-3">Start from a preset, or describe your own event below.</p>
       </div>
 
-      <div className="mb-5 flex flex-wrap gap-2" aria-label="Event presets">
+      <div
+        role="group"
+        aria-label="Event presets"
+        className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4"
+      >
         {presets.map((preset) => (
           <button
             key={preset.label}
             type="button"
             disabled={disabled}
+            aria-pressed={selectedPreset === preset.label}
             onClick={() => applyPreset(preset)}
-            className="rounded-full border border-white/10 bg-slate-900/70 px-3 py-1.5 text-sm text-slate-300 transition hover:border-violet-400/50 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+            className={`card card-interactive min-h-16 rounded-2xl border px-3 py-2.5 text-left transition-colors duration-[120ms] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 ${
+              selectedPreset === preset.label
+                ? "border-ink ring-2 ring-ink"
+                : "border-line hover:border-line-strong"
+            }`}
           >
-            {preset.label}
+            <span className="block text-[13px] font-medium text-ink">{preset.label}</span>
+            <span className="mt-0.5 block text-[11px] leading-snug text-ink-3">
+              <span className="font-mono tabular-nums">₹{currencyFormatter.format(preset.budget)}</span>
+              {" · "}
+              <span className="font-mono tabular-nums">{preset.guests} guests</span>
+            </span>
           </button>
         ))}
       </div>
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} noValidate>
         <fieldset disabled={disabled} className="min-w-0">
           <legend className="sr-only">Event details</legend>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label htmlFor="eventType" className="mb-1.5 block text-sm font-medium text-slate-300">
+              <label htmlFor="eventType" className="label mb-1.5">
                 Event type
               </label>
               <input
@@ -193,7 +224,7 @@ export default function EventForm({
                 onChange={handleChange("eventType")}
                 aria-invalid={Boolean(errors.eventType)}
                 aria-describedby={errors.eventType ? "eventType-error" : undefined}
-                className={inputClassName}
+                className="input [&::-webkit-calendar-picker-indicator]:hidden"
                 placeholder="e.g. Team offsite"
               />
               <datalist id="event-type-suggestions">
@@ -201,14 +232,13 @@ export default function EventForm({
                 <option value="AI workshop" />
                 <option value="Birthday party" />
                 <option value="Wedding reception" />
-                <option value="Wedding reception" />
                 <option value="Team offsite" />
               </datalist>
               {errorFor("eventType")}
             </div>
 
             <div>
-              <label htmlFor="date" className="mb-1.5 block text-sm font-medium text-slate-300">
+              <label htmlFor="date" className="label mb-1.5">
                 Date
               </label>
               <input
@@ -220,13 +250,13 @@ export default function EventForm({
                 onChange={handleChange("date")}
                 aria-invalid={Boolean(errors.date)}
                 aria-describedby={errors.date ? "date-error" : undefined}
-                className={inputClassName}
+                className="input"
               />
               {errorFor("date")}
             </div>
 
             <div>
-              <label htmlFor="budget" className="mb-1.5 block text-sm font-medium text-slate-300">
+              <label htmlFor="budget" className="label mb-1.5">
                 Budget (₹)
               </label>
               <input
@@ -238,15 +268,24 @@ export default function EventForm({
                 value={values.budget}
                 onChange={handleChange("budget")}
                 aria-invalid={Boolean(errors.budget)}
-                aria-describedby={errors.budget ? "budget-error" : undefined}
-                className={inputClassName}
+                aria-describedby={
+                  [budgetPreview ? "budget-preview" : null, errors.budget ? "budget-error" : null]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
+                className="input"
                 placeholder="25000"
               />
+              {budgetPreview ? (
+                <p id="budget-preview" className="hint mt-1">
+                  {budgetPreview}
+                </p>
+              ) : null}
               {errorFor("budget")}
             </div>
 
             <div>
-              <label htmlFor="guests" className="mb-1.5 block text-sm font-medium text-slate-300">
+              <label htmlFor="guests" className="label mb-1.5">
                 Guests
               </label>
               <input
@@ -259,15 +298,15 @@ export default function EventForm({
                 onChange={handleChange("guests")}
                 aria-invalid={Boolean(errors.guests)}
                 aria-describedby={errors.guests ? "guests-error" : undefined}
-                className={inputClassName}
+                className="input"
                 placeholder="60"
               />
               {errorFor("guests")}
             </div>
 
             <div>
-              <label htmlFor="city" className="mb-1.5 block text-sm font-medium text-slate-300">
-                City <span className="text-slate-500">(optional)</span>
+              <label htmlFor="city" className="label mb-1.5">
+                City <span className="text-ink-3">(optional)</span>
               </label>
               <input
                 id="city"
@@ -275,13 +314,13 @@ export default function EventForm({
                 type="text"
                 value={values.city}
                 onChange={handleChange("city")}
-                className={inputClassName}
+                className="input"
                 placeholder="e.g. Pune"
               />
             </div>
 
             <div>
-              <label htmlFor="startTime" className="mb-1.5 block text-sm font-medium text-slate-300">
+              <label htmlFor="startTime" className="label mb-1.5">
                 Start time
               </label>
               <input
@@ -292,13 +331,13 @@ export default function EventForm({
                 onChange={handleChange("startTime")}
                 aria-invalid={Boolean(errors.startTime)}
                 aria-describedby={errors.startTime ? "startTime-error" : undefined}
-                className={inputClassName}
+                className="input"
               />
               {errorFor("startTime")}
             </div>
 
             <div>
-              <label htmlFor="endTime" className="mb-1.5 block text-sm font-medium text-slate-300">
+              <label htmlFor="endTime" className="label mb-1.5">
                 End time
               </label>
               <input
@@ -309,14 +348,14 @@ export default function EventForm({
                 onChange={handleChange("endTime")}
                 aria-invalid={Boolean(errors.endTime)}
                 aria-describedby={errors.endTime ? "endTime-error" : undefined}
-                className={inputClassName}
+                className="input"
               />
               {errorFor("endTime")}
             </div>
 
             <div className="sm:col-span-2">
-              <label htmlFor="notes" className="mb-1.5 block text-sm font-medium text-slate-300">
-                Notes <span className="text-slate-500">(optional)</span>
+              <label htmlFor="notes" className="label mb-1.5">
+                Notes <span className="text-ink-3">(optional)</span>
               </label>
               <textarea
                 id="notes"
@@ -324,7 +363,7 @@ export default function EventForm({
                 rows={3}
                 value={values.notes}
                 onChange={handleChange("notes")}
-                className={inputClassName}
+                className="input"
                 placeholder="e.g. vegetarian food, outdoor, needs a stage and projector"
               />
             </div>
@@ -335,9 +374,19 @@ export default function EventForm({
           type="submit"
           disabled={disabled}
           aria-busy={disabled}
-          className="mt-5 w-full rounded-xl bg-violet-500 px-4 py-3 font-semibold text-white transition hover:bg-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-300 focus:ring-offset-2 focus:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
+          className="btn btn-primary btn-lg mt-5 w-full"
         >
-          {disabled ? "Assembling the Agent Trio…" : "Assemble the Agent Trio"}
+          {disabled ? (
+            <>
+              <span aria-hidden="true" className="spinner" />
+              <span>Agents at work…</span>
+            </>
+          ) : (
+            <>
+              <span>Assemble the Agent Trio</span>
+              <kbd className="kbd hidden sm:inline-flex">⌘↵</kbd>
+            </>
+          )}
         </button>
       </form>
     </section>

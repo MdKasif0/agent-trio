@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import type { ChecklistItem } from "@/lib/types";
 
 type FilterMode = "all" | "high" | "week";
@@ -27,17 +27,17 @@ const PRIORITY_STYLES: Record<
   high: {
     label: "High",
     weight: 0,
-    className: "border-rose-400/30 bg-rose-400/15 text-rose-300",
+    className: "chip chip-da",
   },
   medium: {
     label: "Medium",
     weight: 1,
-    className: "border-amber-400/30 bg-amber-400/15 text-amber-300",
+    className: "chip chip-wh",
   },
   low: {
     label: "Low",
     weight: 2,
-    className: "border-slate-400/30 bg-slate-400/15 text-slate-300",
+    className: "chip chip-neutral",
   },
 };
 
@@ -64,6 +64,7 @@ export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
   const [doneIds, setDoneIds] = useState<Set<string>>(() => new Set());
   const [filter, setFilter] = useState<FilterMode>("all");
   const baseId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const totalCount = items.length;
   const doneCount = items.filter((item) => doneIds.has(item.id)).length;
@@ -119,19 +120,43 @@ export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
     { id: "week", label: "Due this week", count: weekCount },
   ];
 
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % filterButtons.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + filterButtons.length) % filterButtons.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = filterButtons.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setFilter(filterButtons[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
+  }
+
+  const listPanelId = `${baseId}-checklist-panel`;
+  const activeTabId = `${baseId}-tab-${filter}`;
+
   return (
     <section aria-labelledby="checklist-heading" className="space-y-4">
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="card animate-enter p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <h2 id="checklist-heading" className="text-lg font-semibold text-slate-100">
+            <h2 id="checklist-heading" className="h2">
               Checklist
             </h2>
-            <p className="mt-0.5 text-sm text-slate-300">
+            <p className="mt-1 font-mono text-[13px] tabular-nums text-ink-3">
               {`${doneCount} of ${totalCount} done`}
             </p>
           </div>
-          <span className="font-mono text-sm font-semibold tabular-nums text-emerald-400">
+          <span
+            className={`font-mono text-[14px] font-semibold tabular-nums ${
+              doneCount > 0 ? "text-ok" : "text-ink-3"
+            }`}
+          >
             {`${progressPct}%`}
           </span>
         </div>
@@ -142,135 +167,186 @@ export default function ChecklistView({ items }: { items: ChecklistItem[] }) {
           aria-valuemin={0}
           aria-valuemax={totalCount}
           aria-valuenow={doneCount}
-          className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+          className="mt-3 h-2 w-full overflow-hidden rounded-full bg-sunken"
         >
           <div
-            className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+            className="h-full rounded-full bg-ok transition-[width] duration-700 ease-out"
             style={{ width: `${progressPct}%` }}
           />
         </div>
 
         <div
-          role="group"
+          role="tablist"
           aria-label="Filter checklist items"
-          className="mt-4 flex flex-wrap gap-2"
+          className="tabs mt-4 max-w-full flex-wrap"
         >
-          {filterButtons.map((btn) => {
+          {filterButtons.map((btn, idx) => {
             const isActive = filter === btn.id;
             return (
               <button
                 key={btn.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                id={`${baseId}-tab-${btn.id}`}
+                role="tab"
                 type="button"
-                aria-pressed={isActive}
+                aria-selected={isActive}
+                aria-controls={listPanelId}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => setFilter(btn.id)}
-                className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
-                  isActive
-                    ? "border-amber-400/40 bg-amber-400/15 text-amber-300"
-                    : "border-white/10 bg-white/5 text-slate-300 hover:border-white/20 hover:bg-white/10"
-                }`}
+                onKeyDown={(event) => handleTabKeyDown(event, idx)}
+                className="tab inline-flex items-center gap-1.5 px-2.5 text-[13px] active:scale-[0.98] sm:px-3 sm:text-[14px]"
               >
                 <span>{btn.label}</span>
-                <span className="font-mono text-[11px] opacity-80">{btn.count}</span>
+                <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                  {btn.count}
+                </span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {totalCount === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-5 text-sm text-slate-400">
-          No checklist items yet.
-        </div>
-      ) : groups.length === 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 p-5 text-sm text-slate-400">
-          <span>No tasks match the selected filter.</span>
-          <button
-            type="button"
-            onClick={() => setFilter("all")}
-            className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-slate-200 transition-colors hover:bg-white/10"
-          >
-            Show all
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {groups.map((group) => {
-            const groupDone = group.items.filter((item) => doneIds.has(item.id)).length;
-            return (
-              <div
-                key={group.id}
-                className="rounded-2xl border border-white/10 bg-white/5 p-5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold tracking-wide text-amber-400">
-                    {group.label}
-                  </h3>
-                  <span className="font-mono text-xs tabular-nums text-slate-400">
-                    {`${groupDone}/${group.items.length}`}
-                  </span>
-                </div>
+      <div id={listPanelId} role="tabpanel" aria-labelledby={activeTabId}>
+        {totalCount === 0 ? (
+          <div className="card animate-enter p-5 text-[14px] text-ink-3 sm:p-6">
+            No checklist items yet.
+          </div>
+        ) : groups.length === 0 ? (
+          <div className="card flex animate-enter flex-wrap items-center justify-between gap-3 p-5 text-[14px] text-ink-3 sm:p-6">
+            <span>No tasks match the selected filter.</span>
+            <button
+              type="button"
+              onClick={() => setFilter("all")}
+              className="btn btn-secondary btn-sm"
+            >
+              Show all
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {groups.map((group, groupIndex) => {
+              const groupDone = group.items.filter((item) => doneIds.has(item.id)).length;
+              const groupPct =
+                group.items.length > 0
+                  ? Math.round((groupDone / group.items.length) * 100)
+                  : 0;
 
-                <ul className="mt-3 divide-y divide-white/10">
-                  {group.items.map((item, index) => {
-                    const isDone = doneIds.has(item.id);
-                    const checkboxId = `${baseId}-${item.id}-${index}`;
-                    const priorityStyle = PRIORITY_STYLES[item.priority];
-                    const category = item.category.trim() || "General";
+              return (
+                <div
+                  key={group.id}
+                  className="card animate-enter p-5 sm:p-6"
+                  style={{ animationDelay: `${Math.min(groupIndex, 7) * 35}ms` }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="eyebrow">{group.label}</h3>
+                    <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                      {`${groupDone}/${group.items.length} done`}
+                    </span>
+                  </div>
 
-                    return (
-                      <li key={`${item.id}-${index}`} className="py-3 first:pt-1 last:pb-0">
-                        <div className="flex items-start gap-3">
-                          <input
-                            id={checkboxId}
-                            type="checkbox"
-                            checked={isDone}
-                            onChange={() => toggleItem(item.id)}
-                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-white/25 bg-white/5 accent-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
-                          />
-                          <label
-                            htmlFor={checkboxId}
-                            className="flex flex-1 cursor-pointer flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
-                          >
-                            <span
-                              className={`text-sm font-medium ${
-                                isDone ? "text-slate-400 line-through" : "text-slate-100"
-                              }`}
-                            >
-                              {item.task}
-                            </span>
+                  <div
+                    aria-hidden="true"
+                    className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-sunken"
+                  >
+                    <div
+                      className="h-full rounded-full bg-ok transition-[width] duration-700 ease-out"
+                      style={{ width: `${groupPct}%` }}
+                    />
+                  </div>
 
-                            <span className="flex flex-wrap items-center gap-2 text-xs">
-                              <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2.5 py-0.5 text-sky-300">
-                                {category}
-                              </span>
+                  <ul className="mt-3 divide-y divide-line">
+                    {group.items.map((item, index) => {
+                      const isDone = doneIds.has(item.id);
+                      const checkboxId = `${baseId}-${item.id}-${index}`;
+                      const priorityStyle = PRIORITY_STYLES[item.priority];
+                      const category = item.category.trim() || "General";
 
-                              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-slate-300">
-                                {formatDueLabel(item.dueDaysBefore, item.dueDate)}
-                              </span>
-
-                              {item.owner ? (
-                                <span className="rounded-full border border-violet-400/25 bg-violet-400/10 px-2.5 py-0.5 text-violet-300">
-                                  {item.owner}
-                                </span>
-                              ) : null}
-
+                      return (
+                        <li
+                          key={`${item.id}-${index}`}
+                          className="py-3 first:pt-1 last:pb-0"
+                        >
+                          <div className="-mx-2.5 flex items-start gap-3 rounded-xl px-2.5 py-1 transition-colors duration-150 hover:bg-raised">
+                            <div className="relative mt-0.5 h-5 w-5 shrink-0">
+                              <input
+                                id={checkboxId}
+                                type="checkbox"
+                                checked={isDone}
+                                onChange={() => toggleItem(item.id)}
+                                className="peer absolute -inset-2 z-10 cursor-pointer opacity-0"
+                              />
                               <span
-                                className={`rounded-full border px-2.5 py-0.5 font-medium ${priorityStyle.className}`}
+                                aria-hidden="true"
+                                className={`flex h-full w-full items-center justify-center rounded-full border transition-[background-color,border-color,transform] duration-200 ease-out peer-active:scale-[0.94] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring ${
+                                  isDone
+                                    ? "border-ok bg-ok"
+                                    : "border-line-strong bg-surface peer-hover:border-ink-3"
+                                }`}
                               >
-                                {priorityStyle.label}
+                                <svg
+                                  viewBox="0 0 16 16"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth={2.2}
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  className={`h-3 w-3 text-on-inverse transition-opacity duration-150 ${
+                                    isDone ? "opacity-100" : "opacity-0"
+                                  }`}
+                                >
+                                  <path
+                                    d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                                    strokeDasharray={16}
+                                    strokeDashoffset={isDone ? 0 : 17}
+                                    className="transition-[stroke-dashoffset] duration-200 ease-out"
+                                  />
+                                </svg>
                               </span>
-                            </span>
-                          </label>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                            </div>
+
+                            <label
+                              htmlFor={checkboxId}
+                              className="flex min-h-[28px] flex-1 cursor-pointer flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <span
+                                className={`text-[15px] font-medium leading-snug line-through decoration-[1.5px] transition-[color,text-decoration-color] duration-200 ease-out ${
+                                  isDone
+                                    ? "text-ink-3 decoration-ink-3"
+                                    : "text-ink decoration-transparent"
+                                }`}
+                              >
+                                {item.task}
+                              </span>
+
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <span className="chip chip-neutral">{category}</span>
+
+                                <span className="chip chip-neutral font-mono tabular-nums">
+                                  {formatDueLabel(item.dueDaysBefore, item.dueDate)}
+                                </span>
+
+                                {item.owner ? (
+                                  <span className="chip chip-neutral">{item.owner}</span>
+                                ) : null}
+
+                                <span className={priorityStyle.className}>
+                                  {priorityStyle.label}
+                                </span>
+                              </span>
+                            </label>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

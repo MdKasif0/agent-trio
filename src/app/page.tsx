@@ -6,6 +6,7 @@ import AgentFeed from "@/components/AgentFeed";
 import HowItWorks from "@/components/HowItWorks";
 import PrintPlan from "@/components/PrintPlan";
 import RoundTracker from "@/components/RoundTracker";
+import ThemeToggle from "@/components/ThemeToggle";
 import WhatIfPanel from "@/components/WhatIfPanel";
 import BudgetView from "@/components/plan/BudgetView";
 import ChecklistView from "@/components/plan/ChecklistView";
@@ -18,7 +19,16 @@ import type { AgentEvent, EventInput, EventPlan, FinalResult, Issue, ReviewResul
 // The form reads today's date, so it renders in the browser only (no prerender mismatch).
 const EventForm = dynamic(() => import("@/components/EventForm"), {
   ssr: false,
-  loading: () => <div className="h-96 animate-pulse rounded-xl bg-white/5" aria-label="Loading form" />,
+  loading: () => (
+    <div className="space-y-4" aria-label="Loading form">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[0, 1, 2, 3].map((k) => (
+          <div key={k} className="skeleton h-16" />
+        ))}
+      </div>
+      <div className="skeleton h-72" />
+    </div>
+  ),
 });
 
 type Tab = "schedule" | "budget" | "checklist" | "risks";
@@ -29,22 +39,61 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "risks", label: "Risks & Fixes" },
 ];
 const STORAGE_KEY = "agent-trio:last-plan";
-const CARD = "rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-5";
-const BTN =
-  "rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-sm text-slate-100 transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300";
+const REPO = "https://github.com/MdKasif0/agent-trio";
 
 const inr = (n: number, c: string) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(n);
 
-function Skeleton({ label }: { label: string }) {
+// ---------- tiny icons (stroke = currentColor) ----------
+const I = {
+  copy: <path d="M9 9h10v10H9zM5 15V5h10" />,
+  check: <path d="m5 12 4.5 4.5L19 7" />,
+  cal: <path d="M4 6h16v14H4zM4 10h16M9 3v4M15 3v4" />,
+  code: <path d="m9 8-4 4 4 4M15 8l4 4-4 4" />,
+  print: <path d="M7 9V4h10v5M7 17H4v-7h16v7h-3M7 14h10v6H7z" />,
+  retry: <path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" />,
+  edit: <path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" />,
+  x: <path d="M6 6l12 12M18 6 6 18" />,
+  github: (
+    <path d="M9 19c-4 1.4-4-2-6-2.5m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.3 5.8 2.6 5.8 2.6a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
+  ),
+};
+function Icon({ d, size = 15 }: { d: React.ReactNode; size?: number }) {
   return (
-    <div aria-busy="true" aria-label={`${label} is being drafted`} className="space-y-3">
-      <p className="text-sm text-slate-400">Workhorse is drafting the {label.toLowerCase()}…</p>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {d}
+    </svg>
+  );
+}
+
+function Logo() {
+  return (
+    <span className="flex items-center gap-2.5" aria-hidden="true">
+      <span className="grid grid-cols-3 gap-[3px] rounded-[9px] bg-inverse p-[6px] shadow-card">
+        <span className="h-[5px] w-[5px] rounded-full bg-mm" />
+        <span className="h-[5px] w-[5px] rounded-full bg-wh" />
+        <span className="h-[5px] w-[5px] rounded-full bg-da" />
+      </span>
+      <span className="text-[15px] font-semibold tracking-[-0.01em]">Agent Trio</span>
+    </span>
+  );
+}
+
+function SectionSkeleton({ label }: { label: string }) {
+  return (
+    <div aria-busy="true" aria-label={`${label} is being drafted`} className="card space-y-3 p-5 sm:p-6">
+      <div className="flex items-center gap-2 text-[13px] text-ink-3">
+        <span className="live-dot bg-wh" /> Workhorse is drafting the {label.toLowerCase()}…
+      </div>
       {[0, 1, 2, 3].map((k) => (
-        <div key={k} className="h-14 animate-pulse rounded-xl bg-white/5" />
+        <div key={k} className="skeleton h-14" style={{ animationDelay: `${k * 120}ms` }} />
       ))}
     </div>
   );
+}
+
+function EmptyPanel({ children }: { children: React.ReactNode }) {
+  return <div className="card p-6 text-center text-[14px] text-ink-3">{children}</div>;
 }
 
 /** Ids of plan items named in still-open issues, for highlighting in the tabs. */
@@ -69,6 +118,7 @@ export default function Home() {
   const [restored, setRestored] = useState(false);
   const [showForm, setShowForm] = useState(true);
   const [canRetry, setCanRetry] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const retryRef = useRef<(() => void) | null>(null);
   const workRef = useRef<HTMLDivElement>(null);
@@ -90,6 +140,24 @@ export default function Home() {
     }
   }, []);
 
+  // Nav gets a hairline + blur once the page scrolls.
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 8);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+
+  // Esc cancels a running plan.
+  useEffect(() => {
+    if (!running) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") abortRef.current?.abort();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [running]);
+
   const execute = useCallback(async (run: (onEvent: (e: AgentEvent) => void, signal: AbortSignal) => Promise<FinalResult>) => {
     abortRef.current?.abort();
     const ctrl = new AbortController();
@@ -99,9 +167,21 @@ export default function Home() {
     setRestored(false);
     setRunning(true);
     setShowForm(false);
-    setTimeout(() => workRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    setTimeout(() => workRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
     try {
-      const final = await run((e) => setEvents((prev) => [...prev, e]), ctrl.signal);
+      const final = await run(
+        (e) =>
+          setEvents((prev) => {
+            // Collapse repeated system notes (e.g. rate-limit waits) into one line with a counter.
+            const last = prev[prev.length - 1];
+            if (last && e.agent === "system" && e.kind === "message" && last.agent === "system" && last.text.replace(/ \(×\d+\)$/, "") === e.text) {
+              const n = (Number(/×(\d+)\)$/.exec(last.text)?.[1]) || 1) + 1;
+              return [...prev.slice(0, -1), { ...e, id: last.id, text: `${e.text} (×${n})` }];
+            }
+            return [...prev, e];
+          }),
+        ctrl.signal,
+      );
       setResult(final);
       setInput(final.input);
       try {
@@ -158,13 +238,19 @@ export default function Home() {
     result?.remainingIssues ?? (events.findLast((e) => e.kind === "review")?.data as ReviewResult | undefined)?.issues ?? [];
   const flags = livePlan ? flagged(livePlan, liveIssues) : { schedule: [], budget: [] };
   const started = running || events.length > 0 || result !== null || error !== null;
+  const ready: Record<Tab, boolean> = {
+    schedule: !!livePlan?.schedule.length,
+    budget: !!livePlan?.budget.lines.length,
+    checklist: !!livePlan?.checklist.length,
+    risks: !!result,
+  };
 
   const copyMarkdown = async () => {
     if (!result) return;
     try {
       await navigator.clipboard.writeText(planToMarkdown(result));
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 1800);
     } catch {
       setError("Could not copy to the clipboard. Try Download JSON or Print instead.");
     }
@@ -179,222 +265,317 @@ export default function Home() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  // Arrow keys move between tabs (WAI-ARIA tabs pattern).
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next = e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i + TABS.length - 1) % TABS.length : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    setTab(TABS[next].id);
+    document.getElementById(`tab-${TABS[next].id}`)?.focus();
+  };
+
   const caught = result?.reviews.reduce((n, r) => n + r.issues.length, 0) ?? 0;
   const fixed = result?.reviews.reduce((n, r) => n + r.issues.filter((i) => i.resolved).length, 0) ?? 0;
 
   return (
     <>
-      <main className="no-print mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:py-12">
-        {/* Hero */}
-        <header className="mb-8 text-center sm:mb-10">
-          <p className="mb-3 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300">
-            <span className="h-2 w-2 rounded-full bg-violet-400" /> Mastermind
-            <span className="h-2 w-2 rounded-full bg-amber-400" /> Workhorse
-            <span className="h-2 w-2 rounded-full bg-rose-400" /> Devil&apos;s Advocate
-          </p>
-          <h1 className="bg-gradient-to-r from-violet-300 via-amber-200 to-rose-300 bg-clip-text text-4xl font-bold tracking-tight text-transparent sm:text-5xl">
-            Agent Trio
-          </h1>
-          <p className="mx-auto mt-3 max-w-2xl text-lg text-slate-300">
-            Three AI agents plan your event — and argue until it&apos;s right.
-          </p>
+      <div className="no-print flex min-h-full flex-1 flex-col">
+        {/* Nav */}
+        <header
+          className={`sticky top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-200 ${
+            scrolled ? "border-b border-line bg-canvas/80 backdrop-blur-md" : "border-b border-transparent"
+          }`}
+        >
+          <nav className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between px-4 sm:px-6" aria-label="Main">
+            <a href="#top" className="rounded-lg" aria-label="Agent Trio, back to top">
+              <Logo />
+            </a>
+            <div className="flex items-center gap-1 sm:gap-2">
+              <a href="#how" className="btn btn-ghost btn-sm hidden sm:inline-flex">
+                How it works
+              </a>
+              <a href={REPO} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm" aria-label="Source code on GitHub">
+                <Icon d={I.github} />
+                <span className="hidden sm:inline">GitHub</span>
+              </a>
+              <ThemeToggle />
+            </div>
+          </nav>
         </header>
 
-        {/* Event form (collapses once a run starts) */}
-        <section className={`${CARD} mx-auto ${started ? "max-w-7xl" : "max-w-3xl"}`} aria-labelledby="form-h">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="form-h" className="text-lg font-semibold">
-              {started && !showForm && input ? (
-                <>
-                  {input.eventType}
-                  <span className="ml-2 text-sm font-normal text-slate-400">
-                    {input.date} · {input.guests.toLocaleString("en-IN")} guests · {inr(input.budget, input.currency)}
-                    {input.city ? ` · ${input.city}` : ""}
-                  </span>
-                </>
-              ) : (
-                "Tell us about your event"
-              )}
-            </h2>
-            {started && (
-              <button type="button" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm} className={BTN}>
-                {showForm ? "Hide form" : "New plan / edit"}
-              </button>
-            )}
-          </div>
-          <div className={showForm ? "mt-4" : "hidden"}>
-            <EventForm onSubmit={start} disabled={running} />
-          </div>
-        </section>
-
-        {!started && (
-          <div className="mt-12">
-            <HowItWorks />
-          </div>
-        )}
-
-        {started && (
-          <div ref={workRef} className="mt-6 grid scroll-mt-4 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-            {/* Left: the war room */}
-            <section aria-labelledby="feed-h" className={`${CARD} min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto`}>
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 id="feed-h" className="text-lg font-semibold">
-                  War room
-                </h2>
-                {running && (
-                  <button type="button" onClick={cancel} className={BTN}>
-                    Cancel
-                  </button>
-                )}
-              </div>
-              <div className="mb-4 overflow-x-auto">
-                <RoundTracker info={roundInfo} />
-              </div>
-              {events.length === 0 && !running ? (
-                <p className="rounded-xl bg-black/20 p-4 text-sm text-slate-400">
-                  {restored
-                    ? "This plan was restored from your last visit. Try a what-if below, or start a new plan."
-                    : "No agent activity yet."}
-                </p>
-              ) : (
-                <AgentFeed events={events} running={running} />
-              )}
+        <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 sm:px-6">
+          {/* Hero */}
+          {!started && (
+            <section className="pb-10 pt-12 text-center sm:pb-14 sm:pt-20">
+              <p className="chip chip-neutral mx-auto animate-enter">
+                <span className="live-dot bg-ok" /> PromptWars × Syntax Squad · runs on Groq
+              </p>
+              <h1
+                className="mx-auto mt-6 max-w-4xl animate-enter font-display text-[44px] leading-[1.02] tracking-[-0.015em] text-ink sm:text-[64px] lg:text-[76px]"
+                style={{ animationDelay: "60ms" }}
+              >
+                Three AI agents plan your event — <em className="text-ink-3">and argue until it&apos;s right.</em>
+              </h1>
+              <p className="mx-auto mt-5 max-w-xl animate-enter text-[17px] leading-relaxed text-ink-2" style={{ animationDelay: "120ms" }}>
+                A planner breaks it down, a builder drafts the schedule, budget and checklist, and a critic sends it back until
+                nothing critical is left.
+              </p>
+              <ul className="mx-auto mt-7 flex max-w-2xl animate-enter flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[13px] text-ink-3" style={{ animationDelay: "180ms" }}>
+                {[
+                  ["bg-mm", "Mastermind plans"],
+                  ["bg-wh", "Workhorse builds"],
+                  ["bg-da", "Devil's Advocate critiques"],
+                ].map(([dot, label]) => (
+                  <li key={label} className="flex items-center gap-2">
+                    <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+                    {label}
+                  </li>
+                ))}
+              </ul>
             </section>
+          )}
 
-            {/* Right: results that fill in as artifacts arrive */}
-            <section aria-labelledby="plan-h" className="min-w-0 space-y-4">
-              {error && !running && (
-                <div role="alert" className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-200">
-                  <p className="font-medium">The agents hit a problem</p>
-                  <p className="text-sm">{error}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {canRetry && (
-                      <button type="button" onClick={() => retryRef.current?.()} className={BTN}>
-                        Retry
-                      </button>
-                    )}
-                    <button type="button" onClick={() => setShowForm(true)} className={BTN}>
-                      Edit the form
-                    </button>
-                  </div>
+          {/* Event form (collapses into a summary bar once a run starts) */}
+          <section
+            aria-labelledby="form-h"
+            className={`card mx-auto animate-enter ${started ? "mt-6 max-w-7xl" : "max-w-3xl"} ${showForm ? "p-5 sm:p-7" : "p-4 sm:px-5"}`}
+            style={{ animationDelay: started ? "0ms" : "220ms" }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {started && !showForm && input ? (
+                <div className="min-w-0">
+                  <p className="eyebrow">Planning</p>
+                  <h2 id="form-h" className="h2 mt-1 truncate">
+                    {input.eventType}
+                  </h2>
+                  <p className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[12.5px] text-ink-3 tabular-nums">
+                    <span>{input.date}</span>
+                    <span>{input.guests.toLocaleString("en-IN")} guests</span>
+                    <span>{inr(input.budget, input.currency)}</span>
+                    {input.city && <span className="font-sans">{input.city}</span>}
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <p className="eyebrow">Step 1</p>
+                  <h2 id="form-h" className="h2 mt-1">
+                    Tell the Trio about your event
+                  </h2>
                 </div>
               )}
+              {started && (
+                <button type="button" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm} className="btn btn-secondary btn-sm">
+                  <Icon d={showForm ? I.x : I.edit} size={14} />
+                  {showForm ? "Close" : "New plan"}
+                </button>
+              )}
+            </div>
+            <div className={showForm ? "mt-5 animate-enter" : "hidden"}>
+              <EventForm onSubmit={start} disabled={running} />
+            </div>
+          </section>
 
-              <div className={CARD}>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          {!started && (
+            <div id="how" className="mt-20 scroll-mt-20 sm:mt-28">
+              <HowItWorks />
+            </div>
+          )}
+
+          {started && (
+            <div ref={workRef} className="mt-6 grid scroll-mt-20 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+              {/* Left: the war room */}
+              <section
+                aria-labelledby="feed-h"
+                className="card min-w-0 p-4 sm:p-5 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
+              >
+                <div className="mb-4 flex items-center justify-between gap-3">
                   <div>
-                    <h2 id="plan-h" className="text-lg font-semibold">
-                      {result ? "Your plan" : running ? "Plan in progress…" : "Plan"}
+                    <p className="eyebrow">Live</p>
+                    <h2 id="feed-h" className="h2 mt-1 flex items-center gap-2">
+                      War room
+                      {running && <span className="live-dot bg-da" aria-hidden="true" />}
                     </h2>
-                    {result ? (
-                      <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-400">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                            result.verified ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
-                          }`}
-                        >
-                          {result.verified ? "Verified ✓" : "Needs attention"}
-                        </span>
-                        {result.rounds} round{result.rounds > 1 ? "s" : ""} · {caught} issue{caught === 1 ? "" : "s"} caught ·{" "}
-                        {fixed} fixed
-                        {result.whatIf
-                          ? ` · what-if from ${inr(result.whatIf.budgetFrom, result.input.currency)} / ${result.whatIf.guestsFrom} guests`
-                          : ""}
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-sm text-slate-400">Sections appear here as the Workhorse finishes them.</p>
-                    )}
                   </div>
-                  {result && (
-                    <div className="flex flex-wrap gap-2" aria-label="Export">
-                      <button type="button" onClick={copyMarkdown} className={BTN}>
-                        {copied ? "Copied!" : "Copy Markdown"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => download(planToICS(result), "ics", "text/calendar")}
-                        className={BTN}
-                        title="Add the schedule to your calendar"
-                      >
-                        Download .ics
-                      </button>
-                      <button type="button" onClick={() => download(planToJSON(result), "json", "application/json")} className={BTN}>
-                        Download JSON
-                      </button>
-                      <button type="button" onClick={() => window.print()} className={BTN}>
-                        Print / PDF
-                      </button>
-                    </div>
+                  {running && (
+                    <button type="button" onClick={cancel} className="btn btn-secondary btn-sm" title="Cancel (Esc)">
+                      Cancel <span className="kbd hidden sm:inline-flex">Esc</span>
+                    </button>
                   )}
                 </div>
-
-                <div role="tablist" aria-label="Plan sections" className="mt-4 flex gap-2 overflow-x-auto pb-1">
-                  {TABS.map((t) => (
-                    <button
-                      key={t.id}
-                      id={`tab-${t.id}`}
-                      role="tab"
-                      type="button"
-                      aria-selected={tab === t.id}
-                      aria-controls="plan-panel"
-                      onClick={() => setTab(t.id)}
-                      className={`shrink-0 rounded-xl px-3.5 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 ${
-                        tab === t.id ? "bg-violet-500 text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                      }`}
-                    >
-                      {t.label}
-                      {t.id === "risks" && result && caught > 0 ? ` (${caught})` : ""}
-                    </button>
-                  ))}
+                <div className="mb-5 overflow-x-auto rounded-xl border border-line bg-raised px-3 py-3.5">
+                  <RoundTracker info={roundInfo} />
                 </div>
-              </div>
+                {events.length === 0 && !running ? (
+                  <p className="rounded-xl border border-dashed border-line-strong p-4 text-[14px] text-ink-3">
+                    {restored
+                      ? "This plan was restored from your last visit. Try a what-if below, or start a new plan."
+                      : "No agent activity yet."}
+                  </p>
+                ) : (
+                  <AgentFeed events={events} running={running} />
+                )}
+              </section>
 
-              <div id="plan-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="min-w-0">
-                {tab === "schedule" &&
-                  (livePlan && livePlan.schedule.length > 0 ? (
-                    <ScheduleView items={livePlan.schedule} flaggedIds={flags.schedule} />
-                  ) : running ? (
-                    <Skeleton label="Schedule" />
-                  ) : (
-                    <p className={`${CARD} text-sm text-slate-400`}>No schedule yet.</p>
-                  ))}
-                {tab === "budget" &&
-                  (livePlan && livePlan.budget.lines.length > 0 ? (
-                    <BudgetView budget={livePlan.budget} guests={input?.guests ?? 0} flaggedIds={flags.budget} />
-                  ) : running ? (
-                    <Skeleton label="Budget" />
-                  ) : (
-                    <p className={`${CARD} text-sm text-slate-400`}>No budget yet.</p>
-                  ))}
-                {tab === "checklist" &&
-                  (livePlan && livePlan.checklist.length > 0 ? (
-                    <ChecklistView items={livePlan.checklist} />
-                  ) : running ? (
-                    <Skeleton label="Checklist" />
-                  ) : (
-                    <p className={`${CARD} text-sm text-slate-400`}>No checklist yet.</p>
-                  ))}
-                {tab === "risks" &&
-                  (result ? (
-                    <RisksFixesView result={result} />
-                  ) : running ? (
-                    <div className={`${CARD} text-sm text-slate-400`}>
-                      <p>The Devil&apos;s Advocate is still reviewing. Every issue and fix shows live in the war room, and the full report appears here when the plan is done.</p>
+              {/* Right: results that fill in as artifacts arrive */}
+              <section aria-labelledby="plan-h" className="min-w-0 space-y-4">
+                {error && !running && (
+                  <div role="alert" className="card animate-enter border-bad/40 bg-bad-soft p-4 sm:p-5">
+                    <p className="font-medium text-bad">The agents hit a problem</p>
+                    <p className="mt-1 text-[14px] text-ink-2">{error}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {canRetry && (
+                        <button type="button" onClick={() => retryRef.current?.()} className="btn btn-primary btn-sm">
+                          <Icon d={I.retry} size={14} /> Retry
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setShowForm(true)} className="btn btn-secondary btn-sm">
+                        Edit the form
+                      </button>
                     </div>
-                  ) : (
-                    <p className={`${CARD} text-sm text-slate-400`}>No review yet.</p>
-                  ))}
-              </div>
+                  </div>
+                )}
 
-              {result && <WhatIfPanel key={`${result.input.budget}-${result.input.guests}`} input={result.input} disabled={running} onRun={whatIf} />}
-            </section>
+                <div className="card p-4 sm:p-5">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="eyebrow">{result ? "Result" : "Step 2"}</p>
+                      <h2 id="plan-h" className="h2 mt-1 flex flex-wrap items-center gap-2">
+                        {result ? "Your plan" : running ? "Plan in progress" : "Plan"}
+                        {result && (
+                          <span className={`chip animate-pop ${result.verified ? "chip-ok" : "chip-warn"}`}>
+                            {result.verified ? "Verified ✓" : "Needs attention"}
+                          </span>
+                        )}
+                        {running && <span className="spinner text-ink-3" aria-label="Working" />}
+                      </h2>
+                      <p className="mt-1 text-[13px] text-ink-3">
+                        {result ? (
+                          <>
+                            <span className="font-mono tabular-nums">{result.rounds}</span> round{result.rounds > 1 ? "s" : ""} ·{" "}
+                            <span className="font-mono tabular-nums">{caught}</span> issue{caught === 1 ? "" : "s"} caught ·{" "}
+                            <span className="font-mono tabular-nums">{fixed}</span> fixed
+                            {result.whatIf
+                              ? ` · what-if from ${inr(result.whatIf.budgetFrom, result.input.currency)} / ${result.whatIf.guestsFrom} guests`
+                              : ""}
+                          </>
+                        ) : (
+                          "Sections appear as the Workhorse finishes them."
+                        )}
+                      </p>
+                    </div>
+                    {result && (
+                      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Export the plan">
+                        <button type="button" onClick={copyMarkdown} className="btn btn-secondary btn-sm" aria-live="polite">
+                          <Icon d={copied ? I.check : I.copy} size={14} />
+                          {copied ? "Copied" : "Markdown"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => download(planToICS(result), "ics", "text/calendar")}
+                          className="btn btn-secondary btn-sm"
+                          title="Add the schedule to your calendar"
+                        >
+                          <Icon d={I.cal} size={14} /> .ics
+                        </button>
+                        <button type="button" onClick={() => download(planToJSON(result), "json", "application/json")} className="btn btn-secondary btn-sm">
+                          <Icon d={I.code} size={14} /> JSON
+                        </button>
+                        <button type="button" onClick={() => window.print()} className="btn btn-primary btn-sm">
+                          <Icon d={I.print} size={14} /> Print / PDF
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4 max-w-full overflow-x-auto">
+                    <div role="tablist" aria-label="Plan sections" className="tabs" onKeyDown={onTabKey}>
+                      {TABS.map((t) => (
+                        <button
+                          key={t.id}
+                          id={`tab-${t.id}`}
+                          role="tab"
+                          type="button"
+                          tabIndex={tab === t.id ? 0 : -1}
+                          aria-selected={tab === t.id}
+                          aria-controls="plan-panel"
+                          onClick={() => setTab(t.id)}
+                          className="tab inline-flex items-center gap-1.5"
+                        >
+                          {running && !ready[t.id] ? (
+                            <span className="h-1.5 w-1.5 rounded-full bg-ink-4" aria-hidden="true" />
+                          ) : (
+                            <span className="h-1.5 w-1.5 rounded-full bg-ok animate-pop" aria-hidden="true" />
+                          )}
+                          {t.label}
+                          {t.id === "risks" && result && caught > 0 && (
+                            <span className="font-mono text-[11px] tabular-nums text-ink-3">{caught}</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div id="plan-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} key={tab} className="min-w-0 animate-enter">
+                  {tab === "schedule" &&
+                    (livePlan && livePlan.schedule.length > 0 ? (
+                      <ScheduleView items={livePlan.schedule} flaggedIds={flags.schedule} />
+                    ) : running ? (
+                      <SectionSkeleton label="Schedule" />
+                    ) : (
+                      <EmptyPanel>No schedule yet.</EmptyPanel>
+                    ))}
+                  {tab === "budget" &&
+                    (livePlan && livePlan.budget.lines.length > 0 ? (
+                      <BudgetView budget={livePlan.budget} guests={input?.guests ?? 0} flaggedIds={flags.budget} />
+                    ) : running ? (
+                      <SectionSkeleton label="Budget" />
+                    ) : (
+                      <EmptyPanel>No budget yet.</EmptyPanel>
+                    ))}
+                  {tab === "checklist" &&
+                    (livePlan && livePlan.checklist.length > 0 ? (
+                      <ChecklistView items={livePlan.checklist} />
+                    ) : running ? (
+                      <SectionSkeleton label="Checklist" />
+                    ) : (
+                      <EmptyPanel>No checklist yet.</EmptyPanel>
+                    ))}
+                  {tab === "risks" &&
+                    (result ? (
+                      <RisksFixesView result={result} />
+                    ) : running ? (
+                      <div className="card flex items-start gap-3 p-5 text-[14px] text-ink-2">
+                        <span className="live-dot mt-1.5 shrink-0 bg-da" aria-hidden="true" />
+                        <p>
+                          The Devil&apos;s Advocate is still reviewing. Every issue and fix appears live in the war room, and the full
+                          report lands here when the plan is done.
+                        </p>
+                      </div>
+                    ) : (
+                      <EmptyPanel>No review yet.</EmptyPanel>
+                    ))}
+                </div>
+
+                {result && (
+                  <WhatIfPanel key={`${result.input.budget}-${result.input.guests}`} input={result.input} disabled={running} onRun={whatIf} />
+                )}
+              </section>
+            </div>
+          )}
+        </main>
+
+        <footer className="border-t border-line">
+          <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-4 py-6 text-[13px] text-ink-3 sm:flex-row sm:px-6">
+            <Logo />
+            <p className="text-center">Built for PromptWars × Syntax Squad · Rule checks run in code, not just in the prompt.</p>
+            <a href={REPO} target="_blank" rel="noreferrer" className="rounded transition-colors hover:text-ink">
+              Source &amp; every prompt →
+            </a>
           </div>
-        )}
-
-        <footer className="mt-16 text-center text-xs text-slate-500">
-          Built for PromptWars × Syntax Squad · Agents run on Groq · Rule checks run in code, not just in the prompt
         </footer>
-      </main>
+      </div>
       {result && <PrintPlan result={result} />}
     </>
   );

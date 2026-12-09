@@ -5,6 +5,68 @@ import type { EventInput } from "@/lib/types";
 
 const inr = (n: number, c: string) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(n);
+const sign = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : "±0");
+
+function Slider({
+  id,
+  label,
+  min,
+  max,
+  value,
+  onChange,
+  display,
+  tone,
+  valueText,
+}: {
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (v: number) => void;
+  display: string;
+  tone: string;
+  valueText: string;
+}) {
+  const pct = ((value - min) / (max - min)) * 100;
+  const zero = ((0 - min) / (max - min)) * 100;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="label">
+          {label}
+        </label>
+        <span className={`font-mono text-[12px] tabular-nums transition-colors ${value === 0 ? "text-ink-4" : tone}`}>{sign(value)}%</span>
+      </div>
+      <p className="mt-1 font-mono text-[22px] font-medium tabular-nums tracking-[-0.01em] text-ink">{display}</p>
+      <div className="relative mt-3 h-6">
+        {/* track + fill from the zero point */}
+        <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-sunken ring-1 ring-line ring-inset" />
+        <div
+          className={`absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full transition-[left,width] duration-150 ${tone.replace("text-", "bg-")}`}
+          style={{ left: `${Math.min(pct, zero)}%`, width: `${Math.abs(pct - zero)}%` }}
+        />
+        <div className="absolute top-1/2 h-3 w-px -translate-y-1/2 bg-line-strong" style={{ left: `${zero}%` }} aria-hidden="true" />
+        <input
+          id={id}
+          type="range"
+          min={min}
+          max={max}
+          step={5}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          onDoubleClick={() => onChange(0)}
+          aria-valuetext={valueText}
+          className="peer absolute inset-0 w-full cursor-pointer appearance-none bg-transparent [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-ink [&::-moz-range-thumb]:bg-surface [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-ink [&::-webkit-slider-thumb]:bg-surface [&::-webkit-slider-thumb]:shadow-card [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:duration-150 hover:[&::-webkit-slider-thumb]:scale-110 active:[&::-webkit-slider-thumb]:scale-95"
+        />
+      </div>
+      <div className="mt-1 flex justify-between font-mono text-[11px] tabular-nums text-ink-4">
+        <span>{sign(min)}%</span>
+        <span>{sign(max)}%</span>
+      </div>
+    </div>
+  );
+}
 
 /** Sliders to re-run the Trio on the current plan with a different budget or guest count. */
 export default function WhatIfPanel({
@@ -22,69 +84,75 @@ export default function WhatIfPanel({
   const budget = Math.round((input.budget * (100 + budgetPct)) / 100 / 100) * 100;
   const guests = Math.max(1, Math.round((input.guests * (100 + guestPct)) / 100));
   const unchanged = budget === input.budget && guests === input.guests;
-  const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  const perGuest = budget / guests;
 
   return (
-    <section aria-labelledby={`${id}-h`} className="rounded-2xl border border-white/10 bg-white/5 p-5">
-      <h2 id={`${id}-h`} className="text-lg font-semibold">
-        What if…?
-      </h2>
-      <p className="mb-4 text-sm text-slate-400">
-        Change the budget or guest count. Mastermind decides what has to change, Workhorse adjusts the current plan and
-        Devil&apos;s Advocate re-checks it — no starting from scratch.
-      </p>
-      <div className="grid gap-5 sm:grid-cols-2">
+    <section aria-labelledby={`${id}-h`} className="card p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <label htmlFor={`${id}-b`} className="flex justify-between text-sm font-medium">
-            <span>Budget ({sign(budgetPct)}%)</span>
-            <span className="tabular-nums text-violet-300">{inr(budget, input.currency)}</span>
-          </label>
-          <input
-            id={`${id}-b`}
-            type="range"
-            min={-30}
-            max={30}
-            step={5}
-            value={budgetPct}
-            onChange={(e) => setBudgetPct(Number(e.target.value))}
-            aria-valuetext={`${sign(budgetPct)} percent, ${inr(budget, input.currency)}`}
-            className="mt-2 w-full accent-violet-400"
-          />
-          <div className="flex justify-between text-xs text-slate-500">
-            <span>−30%</span>
-            <span>+30%</span>
-          </div>
+          <p className="eyebrow">Explore</p>
+          <h2 id={`${id}-h`} className="h2 mt-1">
+            What if…?
+          </h2>
+          <p className="mt-1 max-w-lg text-[13.5px] text-ink-3">
+            Change the numbers. Mastermind decides what has to change, Workhorse adjusts this plan and the Devil&apos;s Advocate
+            re-checks it — no starting from scratch.
+          </p>
         </div>
-        <div>
-          <label htmlFor={`${id}-g`} className="flex justify-between text-sm font-medium">
-            <span>Guests ({sign(guestPct)}%)</span>
-            <span className="tabular-nums text-amber-300">{guests.toLocaleString("en-IN")} guests</span>
-          </label>
-          <input
-            id={`${id}-g`}
-            type="range"
-            min={-30}
-            max={50}
-            step={5}
-            value={guestPct}
-            onChange={(e) => setGuestPct(Number(e.target.value))}
-            aria-valuetext={`${sign(guestPct)} percent, ${guests} guests`}
-            className="mt-2 w-full accent-amber-400"
-          />
-          <div className="flex justify-between text-xs text-slate-500">
-            <span>−30%</span>
-            <span>+50%</span>
-          </div>
-        </div>
+        {!unchanged && (
+          <button
+            type="button"
+            onClick={() => {
+              setBudgetPct(0);
+              setGuestPct(0);
+            }}
+            className="btn btn-ghost btn-sm animate-pop"
+          >
+            Reset
+          </button>
+        )}
       </div>
-      <button
-        type="button"
-        disabled={disabled || unchanged}
-        onClick={() => onRun({ budget, guests })}
-        className="mt-5 w-full rounded-xl bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
-      >
-        {unchanged ? "Move a slider to try a what-if" : "Re-run the Trio with these numbers"}
-      </button>
+
+      <div className="mt-5 grid gap-6 sm:grid-cols-2">
+        <Slider
+          id={`${id}-b`}
+          label="Budget"
+          min={-30}
+          max={30}
+          value={budgetPct}
+          onChange={setBudgetPct}
+          display={inr(budget, input.currency)}
+          tone="text-mm"
+          valueText={`${sign(budgetPct)} percent, ${inr(budget, input.currency)}`}
+        />
+        <Slider
+          id={`${id}-g`}
+          label="Guests"
+          min={-30}
+          max={50}
+          value={guestPct}
+          onChange={setGuestPct}
+          display={`${guests.toLocaleString("en-IN")} guests`}
+          tone="text-wh"
+          valueText={`${sign(guestPct)} percent, ${guests} guests`}
+        />
+      </div>
+
+      <div className="mt-6 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[13px] text-ink-3">
+          <span className="font-mono tabular-nums text-ink-2">{inr(perGuest, input.currency)}</span> per guest
+          {!unchanged && (
+            <span className="animate-enter">
+              {" "}
+              (was <span className="font-mono tabular-nums">{inr(input.budget / input.guests, input.currency)}</span>)
+            </span>
+          )}
+        </p>
+        <button type="button" disabled={disabled || unchanged} onClick={() => onRun({ budget, guests })} className="btn btn-primary">
+          {disabled ? <span className="spinner" aria-hidden="true" /> : null}
+          {unchanged ? "Move a slider to try a what-if" : "Re-run the Trio with these numbers"}
+        </button>
+      </div>
     </section>
   );
 }

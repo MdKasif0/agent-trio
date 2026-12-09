@@ -20,17 +20,12 @@ function buildSteps(info: RoundInfo | null): StepItem[] {
         label: `Round ${idx + 1}/${maxRounds}`,
         status: "future" as const,
       })),
-      {
-        key: "final",
-        label: "Verified ✓",
-        status: "future",
-      },
+      { key: "final", label: "Verified ✓", status: "future" },
     ];
   }
 
   const currentRound = Math.max(0, Math.min(Math.floor(info.round), maxRounds));
   const isTerminal = info.phase === "verified" || info.phase === "done_with_risks";
-
   const draftStep: StepItem = {
     key: "draft",
     label: "Draft",
@@ -48,9 +43,7 @@ function buildSteps(info: RoundInfo | null): StepItem[] {
       status = "completed";
     } else if (roundNumber === currentRound) {
       status = "current";
-      if (info.phase === "fixing") {
-        sublabel = "fixing…";
-      }
+      if (info.phase === "fixing") sublabel = "fixing…";
     }
 
     return {
@@ -70,34 +63,6 @@ function buildSteps(info: RoundInfo | null): StepItem[] {
   return [draftStep, ...roundSteps, finalStep];
 }
 
-function getEdgeClass(left: StepItem, right: StepItem): string {
-  if (left.status === "completed") {
-    if (right.status === "verified") return "bg-emerald-400/60";
-    if (right.status === "done_with_risks") return "bg-amber-400/60";
-    if (right.status !== "future") return "bg-violet-400/70";
-  }
-  return "bg-white/10";
-}
-
-const NODE_STYLES: Record<StepStatus, string> = {
-  completed: "border border-violet-400 bg-violet-500 text-white",
-  current:
-    "border-2 border-violet-400 bg-violet-500/20 text-violet-200 ring-4 ring-violet-400/20 motion-safe:animate-pulse",
-  future: "border-2 border-white/25 bg-slate-950/60 text-slate-400",
-  verified:
-    "border border-emerald-400 bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.35)]",
-  done_with_risks:
-    "border border-amber-400 bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.35)]",
-};
-
-const LABEL_STYLES: Record<StepStatus, string> = {
-  completed: "text-slate-100",
-  current: "text-violet-300",
-  future: "text-slate-400",
-  verified: "text-emerald-300",
-  done_with_risks: "text-amber-300",
-};
-
 function CheckIcon() {
   return (
     <svg
@@ -108,7 +73,7 @@ function CheckIcon() {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="h-3.5 w-3.5"
+      className="h-3 w-3"
     >
       <path d="M3.5 8.5 6.5 11.5 12.5 5" />
     </svg>
@@ -125,7 +90,7 @@ function WarningIcon() {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="h-3.5 w-3.5"
+      className="h-3 w-3"
     >
       <path d="M8 4.5v4" />
       <path d="M8 11.5h.01" />
@@ -138,53 +103,102 @@ export default function RoundTracker({ info }: { info: RoundInfo | null }) {
   const steps = buildSteps(info);
 
   return (
-    <section
-      aria-label="Review progress"
-      className="rounded-2xl border border-white/10 bg-white/5 p-5 text-slate-100"
-    >
-      <ol className="flex items-start overflow-x-auto pb-1">
+    <section aria-label="Review progress">
+      <ol className="flex items-start">
         {steps.map((step, index) => {
-          const prevStep = index > 0 ? steps[index - 1] : null;
+          const previousStep = index > 0 ? steps[index - 1] : null;
           const nextStep = index < steps.length - 1 ? steps[index + 1] : null;
           const isCurrent =
             step.status === "current" ||
             step.status === "verified" ||
             step.status === "done_with_risks";
-
-          const leftLineClass = prevStep ? getEdgeClass(prevStep, step) : "bg-transparent";
-          const rightLineClass = nextStep ? getEdgeClass(step, nextStep) : "bg-transparent";
+          const leftFillClass =
+            step.status === "verified" || previousStep?.status === "verified"
+              ? "bg-ok"
+              : step.status === "done_with_risks" || previousStep?.status === "done_with_risks"
+                ? "bg-warn"
+                : "bg-inverse";
+          const rightFillClass =
+            nextStep?.status === "verified" || step.status === "verified"
+              ? "bg-ok"
+              : nextStep?.status === "done_with_risks" || step.status === "done_with_risks"
+                ? "bg-warn"
+                : "bg-inverse";
+          const leftConnectorFilled =
+            previousStep?.status === "completed" ||
+            previousStep?.status === "verified" ||
+            previousStep?.status === "done_with_risks";
+          const rightConnectorFilled =
+            step.status === "completed" ||
+            step.status === "verified" ||
+            step.status === "done_with_risks";
 
           return (
             <li
               key={step.key}
               aria-current={isCurrent ? "step" : undefined}
-              className="flex min-w-[66px] flex-1 flex-col items-center text-center"
+              className="flex min-w-0 flex-1 flex-col items-center text-center"
             >
               <div className="flex w-full items-center">
-                <div className={`h-0.5 flex-1 ${leftLineClass}`} aria-hidden="true" />
+                <div
+                  className={`h-0.5 flex-1 ${index === 0 ? "bg-transparent" : "bg-sunken"}`}
+                  aria-hidden="true"
+                >
+                  {index > 0 ? (
+                    <span
+                      className={`block h-full transition-[width] duration-700 ease-out ${
+                        leftConnectorFilled ? `w-full ${leftFillClass}` : "w-0 bg-sunken"
+                      }`}
+                    />
+                  ) : null}
+                </div>
                 <span
                   aria-hidden="true"
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${NODE_STYLES[step.status]}`}
+                  className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${
+                    step.status === "completed"
+                      ? "bg-inverse text-on-inverse"
+                      : step.status === "current"
+                        ? "border-2 border-ink bg-surface ring-2 ring-ink"
+                        : step.status === "verified"
+                          ? "bg-ok text-on-inverse"
+                          : step.status === "done_with_risks"
+                            ? "bg-warn text-on-inverse"
+                            : "border-2 border-line-strong bg-surface text-ink-3"
+                  }`}
                 >
                   {step.status === "completed" || step.status === "verified" ? (
                     <CheckIcon />
                   ) : step.status === "done_with_risks" ? (
                     <WarningIcon />
                   ) : step.status === "current" ? (
-                    <span className="h-2 w-2 rounded-full bg-violet-300" />
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink" />
                   ) : null}
                 </span>
-                <div className={`h-0.5 flex-1 ${rightLineClass}`} aria-hidden="true" />
+                <div
+                  className={`h-0.5 flex-1 ${
+                    index === steps.length - 1 ? "bg-transparent" : "bg-sunken"
+                  }`}
+                  aria-hidden="true"
+                >
+                  {index < steps.length - 1 ? (
+                    <span
+                      className={`block h-full transition-[width] duration-700 ease-out ${
+                        rightConnectorFilled ? `w-full ${rightFillClass}` : "w-0 bg-sunken"
+                      }`}
+                    />
+                  ) : null}
+                </div>
               </div>
-
-              <div className="mt-2 px-1">
+              <div className="mt-2 px-0.5">
                 <span
-                  className={`block text-xs font-medium leading-snug ${LABEL_STYLES[step.status]}`}
+                  className={`block text-[12px] leading-snug ${
+                    isCurrent ? "font-medium text-ink" : "text-ink-3"
+                  }`}
                 >
                   {step.label}
                 </span>
                 {step.sublabel ? (
-                  <span className="mt-0.5 block text-[11px] font-normal text-amber-300">
+                  <span className="mt-0.5 block text-[11px] text-ink-3">
                     <span className="sr-only"> — </span>
                     {step.sublabel}
                   </span>
