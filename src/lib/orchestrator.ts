@@ -251,7 +251,11 @@ async function runInner(input: EventInput, emit: Emit): Promise<FinalResult> {
     risks = ai.risks;
     const aiIssues: Issue[] = ai.issues.map((i, k) => ({ ...i, id: `A${round}-${k + 1}`, source: "ai" }));
     const issues = [...ruleIssues, ...aiIssues];
-    const blocking = issues.filter((i) => i.severity !== "minor");
+    // Round 1: any critical/major issue blocks. Later rounds: only critical issues and failed
+    // rule checks block, so the reviewer can't keep moving the goalposts with fresh nitpicks.
+    const blocking = issues.filter(
+      (i) => i.severity === "critical" || (i.severity === "major" && (round === 1 || i.source === "rule")),
+    );
     const verdict: ReviewResult["verdict"] = blocking.length > 0 ? "revise" : "approve";
 
     // mark earlier issues resolved if they no longer appear

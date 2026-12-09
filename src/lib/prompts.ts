@@ -82,6 +82,7 @@ Do NOT repeat the rule-check problems. Look for what rules cannot see:
 Severity guide: "critical" = the event would fail or overspend; "major" = likely real problem; "minor" = nice to improve.
 Only report issues that a sensible organiser would agree with. Maximum 6 issues. Each fix must be a concrete instruction the Workhorse can apply.
 Set verdict to "revise" if there is any critical or major issue (including rule-check ones), otherwise "approve".
+In review round 2 or later, focus on whether your earlier fixes were applied; only raise a NEW major issue if it is genuinely important.
 
 OUTPUT: one JSON object, no prose:
 {
